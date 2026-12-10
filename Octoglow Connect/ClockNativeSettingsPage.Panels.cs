@@ -74,14 +74,44 @@ public sealed partial class ClockNativeSettingsPage
         if (_panel is not null) yield return _panel;
     }
 
-    private static (string Title, string Description) SectionHeader(ClockSettingsSection section) => section switch
+    private (string Title, string Description) SectionHeader(ClockSettingsSection section)
     {
+        var (title, description) = SectionHeaderCore(section);
+        if (_device?.Kind == DeviceKind.LightDuo)
+        {
+            description = section switch
+            {
+                ClockSettingsSection.LanguageManager => L("Limba interfeței Light Duo", "Light Duo interface language"),
+                ClockSettingsSection.Preferences => L("Cont, pornire și preferințe de rețea", "Account, startup and network preferences"),
+                ClockSettingsSection.Integrations => L("Ce trimite acest calculator către Light Duo", "What this computer sends to Light Duo"),
+                ClockSettingsSection.About => L("Versiune, informații despre dispozitiv și licențe", "Version, device information and licenses"),
+                _ => AdaptDuoText(description),
+            };
+        }
+        return (title, description);
+    }
+    private string DeviceL(string ro, string en) => AdaptDuoText(L(ro,en));
+    private string AdaptDuoText(string value) => _device?.Kind != DeviceKind.LightDuo ? value : value
+        .Replace("ceasuri", "dispozitive Light Duo").Replace("ceasului", "dispozitivului").Replace("Ceasul", "Light Duo").Replace("ceasul", "Light Duo").Replace("ceas", "dispozitiv")
+        .Replace("clock’s", "device’s").Replace("clock's", "device's").Replace("the clock", "Light Duo").Replace("The clock", "Light Duo")
+        .Replace("ecranul", "benzile").Replace("Ecranul", "Benzile").Replace("the display", "the strips").Replace("The display", "The strips").Replace("the screen", "the strips").Replace("The screen", "The strips")
+        .Replace("ceasuri", "dispozitive Light Duo").Replace("clocks", "Light Duo devices");
+    private static (string Title, string Description) SectionHeaderCore(ClockSettingsSection section) => section switch
+    {
+        ClockSettingsSection.DuoTelemetry => ("Telemetry Manager", L("Ordinea și setările acțiunilor pentru benzi", "The order and settings of strip actions")),
+        ClockSettingsSection.DuoStrips => (L("Benzi LED", "LED Strips"), L("Control independent pentru ieșirile A și B", "Independent control for outputs A and B")),
+        ClockSettingsSection.DuoIr => (L("Senzor IR", "IR Sensor"), L("Telecomandă infraroșu", "Infrared remote")),
+        ClockSettingsSection.DuoNotifications => (L("Notificări", "Notifications"), L("Fade pentru notificările Windows", "Fade for Windows notifications")),
+        ClockSettingsSection.DuoMonitor => (L("Culoarea dominantă a monitorului","Monitor dominant color"),L("Alege ecranul analizat de Connect","Choose the screen analyzed by Connect")),
+        ClockSettingsSection.DuoInput => ("Keyboard/Controller Input",L("Limitează telemetria la aplicațiile și jocurile alese","Limit telemetry to selected apps and games")),
+        ClockSettingsSection.DuoAudio => ("Media Player", L("Benzile reacționează la sunetul redat de PC", "Strips react to the audio playing on your PC")),
         ClockSettingsSection.Configuration => (L("Configurări", "Configurations"), L("Tot ce se poate configura pe ceas", "Everything that can be set up on the clock")),
         ClockSettingsSection.TileManager => (L("Manager de tile-uri", "Tile Manager"), L("Ordinea, conținutul și aspectul tile-urilor", "The order, content and look of the tiles")),
         ClockSettingsSection.LanguageManager => (L("Manager de limbi", "Language Manager"), L("Setați limba interfeței, a datei și a vremii", "Set the interface, date and weather language")),
         ClockSettingsSection.Buzzer => (L("Setări buzzer", "Buzzer Settings"), L("Volum și tonuri presetate", "Volume and preset tones")),
         ClockSettingsSection.Touch => (L("Acțiuni senzor tactil", "Touch Sensor Actions"), L("Acțiuni tap și dublu tap", "Tap and Double Tap Actions")),
         ClockSettingsSection.Integrations => (L("Integrări", "Integrations"), L("Ce trimite Octoglow Connect ceasului de pe acest calculator. Se salvează în aplicație.", "What Octoglow Connect sends the clock from this computer. Saved in the app.")),
+        ClockSettingsSection.Notifications => (L("Notificări", "Notifications"), L("Alege aplicațiile și categoria notificărilor.", "Choose apps and their notification category.")),
         ClockSettingsSection.MediaPlayer => ("Media Player", L("Ce aplicații sunt tratate ca surse video sau muzică pentru tile-ul Redare curentă.", "Which apps are treated as video or music sources for the Now Playing tile.")),
         ClockSettingsSection.ObsStudio => ("OBS Studio", L("Afișează starea înregistrării sau a transmisiei live din OBS Studio.",
             "Shows OBS Studio's recording or live stream status.")),
@@ -124,23 +154,31 @@ public sealed partial class ClockNativeSettingsPage
         ClockSettingsSection.Wifi => (L("WiFi", "WiFi"), L("Scanați rețelele și schimbați rețeaua ceasului", "Scan for networks and change the clock's network")),
         ClockSettingsSection.AccessPoint => (L("Access Point", "Access Point"), L("Rețeaua proprie a ceasului, pentru configurare fără router", "The clock's own network, for setting it up without a router")),
         ClockSettingsSection.GeneralManagement => (L("Gestionare generală", "General Management"), L("Hardware, utilizator și backup", "Hardware, user and backup")),
-        ClockSettingsSection.Preferences => (L("Cont și preferințe", "Account & Preferences"), L("Datele de acces, pornirea și interfața", "Login info, startup and interface")),
-        ClockSettingsSection.Power => (L("Alimentare și somn", "Power & Sleep"), L("Opțiuni de alimentare și somn automat", "Power options and automatic sleep")),
-        ClockSettingsSection.Hardware => (L("Monitor hardware", "Hardware Monitor"), L("CPU, memorie și spațiu de stocare", "CPU, memory and storage space")),
+        ClockSettingsSection.Preferences => (L("Cont și preferințe", "Account & Preferences"), L("Gestionați contul și preferințele ceasului", "Manage the account and clock preferences")),
+        ClockSettingsSection.Power => (L("Alimentare și somn", "Power & Sleep"), L("Controlați alimentarea și modul de somn", "Control power and sleep settings")),
+        ClockSettingsSection.Hardware => (L("Monitor hardware", "Hardware Monitor"), L("Verificați starea și resursele ceasului", "Check the clock’s status and resources")),
         ClockSettingsSection.Backup => (L("Backup și restaurare", "Backup and Restore"), L("Exportați, încărcați sau resetați setările", "Export, upload or reset the settings")),
         ClockSettingsSection.Account => (L("Schimbați datele de autentificare", "Change User Account Login Info"), L("Utilizatorul și parola interfeței", "Username and password for this interface")),
         ClockSettingsSection.Credentials => (AppStrings.Get("clock.credentials"), AppStrings.Get("clock.credentialsDescription")),
-        ClockSettingsSection.HelpManager => (L("Manager de ajutor", "Help Manager"), L("Ajutor pentru setări și conectare", "Help with settings and connecting")),
+        ClockSettingsSection.HelpManager => (L("Manager de ajutor", "Help Manager"), L("Găsiți ajutor pentru configurarea și folosirea ceasului", "Find help setting up and using the clock")),
         _ => (L("Despre", "About"), L("Vedeți versiunea și verificați actualizările", "See the version and check for updates")),
     };
 
     private static string SectionGlyph(ClockSettingsSection section) => section switch
     {
+        ClockSettingsSection.DuoTelemetry => "\uECA5",
+        ClockSettingsSection.DuoStrips => "\uEA80",
+        ClockSettingsSection.DuoIr => "\uE957",
+        ClockSettingsSection.DuoAudio => PriorityGlyph("nowplaying"),
+        ClockSettingsSection.DuoInput => "\uE765",
+        ClockSettingsSection.DuoMonitor => "\uE7F4",
+        ClockSettingsSection.DuoNotifications => PriorityGlyph("notif"),
         ClockSettingsSection.TileManager => "\uECA5",
         ClockSettingsSection.Buzzer => "\uE767",
         ClockSettingsSection.LanguageManager => "\uE774",
         ClockSettingsSection.Touch => "\uE815",
         ClockSettingsSection.Integrations => "\uEA86",
+        ClockSettingsSection.Notifications => PriorityGlyph("notif"),
         ClockSettingsSection.MediaPlayer => PriorityGlyph("nowplaying"),
         ClockSettingsSection.ObsStudio => PriorityGlyph("obs"),
         ClockSettingsSection.QBittorrent => PriorityGlyph("qbittorrent"),
@@ -176,10 +214,11 @@ public sealed partial class ClockNativeSettingsPage
     // Sections that need nothing read from the clock to be shown - among them
     // the integrations' pages, whose settings are all the app's, and the guides.
     private static bool IsLocalSection(ClockSettingsSection section) =>
-        section is ClockSettingsSection.Configuration
+        section is ClockSettingsSection.DuoTelemetry or ClockSettingsSection.DuoNotifications or ClockSettingsSection.DuoAudio or ClockSettingsSection.DuoInput or ClockSettingsSection.DuoMonitor or ClockSettingsSection.MediaPlayer
+            or ClockSettingsSection.Configuration
             or ClockSettingsSection.Credentials or ClockSettingsSection.GeneralManagement
             or ClockSettingsSection.HelpManager
-            or ClockSettingsSection.MediaPlayer or ClockSettingsSection.ObsStudio or ClockSettingsSection.QBittorrent
+            or ClockSettingsSection.Notifications or ClockSettingsSection.MediaPlayer or ClockSettingsSection.ObsStudio or ClockSettingsSection.QBittorrent
             or ClockSettingsSection.MsiAfterburner
             or ClockSettingsSection.Ets2 or ClockSettingsSection.BeamNg or ClockSettingsSection.AssettoCorsa
             or ClockSettingsSection.Nfsu2 or ClockSettingsSection.NfsMw or ClockSettingsSection.NfsCarbon
@@ -223,11 +262,19 @@ public sealed partial class ClockNativeSettingsPage
     {
         var (title, header) = SectionHeader(section);
         title = CardTitle(section, title);
-        Add(NavCard(SectionGlyph(section), title, description ?? header, () => OpenConfigurationSection(section)));
+        var card = NavCard(SectionGlyph(section), title, description ?? header, () => OpenConfigurationSection(section));
+        Add(card);
     }
 
     private void OpenConfigurationSection(ClockSettingsSection section)
     {
+        if (_device?.Kind == DeviceKind.LightDuo && _panel is not null)
+        {
+            var header = SectionHeader(section);
+            if (IsLocalSection(section)) OpenLocalSubPage(header.Title, header.Description, () => BuildSectionContent(section, null), SectionGlyph(section));
+            else OpenSubPage(header.Title, header.Description, state => BuildSectionContent(section, state), SectionGlyph(section));
+            return;
+        }
         if (!ConfigStore.InlineClockConfigurationPages || ShiftOpensPanel())
         {
             OpenPanel(section);
@@ -329,7 +376,7 @@ public sealed partial class ClockNativeSettingsPage
         card.Translation = new Vector3(0, 0, 32);
         var title = Part<TextBlock>("Title");
         title.Style = Resource<Style>("SubtitleTextBlockStyle");
-        Part<FontIcon>("Icon").Glyph = SectionGlyph(section);
+        Part<FontIcon>("Icon").Glyph = _duoTelemetryKey is{} telemetryKey ? TelemetryGlyph(telemetryKey) : SectionGlyph(section);
         var save = NewSaveIndicator();
         Grid.SetColumn(save.Panel, 3);
         Part<Grid>("Header").Children.Add(save.Panel);
@@ -363,12 +410,12 @@ public sealed partial class ClockNativeSettingsPage
 
         // The long panels keep one height, so the card doesn't jump as their settings load.
         var tall = section is ClockSettingsSection.TileManager or ClockSettingsSection.Buzzer
-            or ClockSettingsSection.Wifi or ClockSettingsSection.Hardware or ClockSettingsSection.About;
+            or ClockSettingsSection.Wifi or ClockSettingsSection.Hardware;
         void Fit()
         {
             overlay.Width = root.Size.Width;
             overlay.Height = root.Size.Height;
-            card.Width = Math.Max(320, Math.Min(880, root.Size.Width - 64));
+            card.Width = Math.Max(320, Math.Min(_duoTelemetryKey is null ? 880 : 564, root.Size.Width - 64));
             var height = Math.Max(260, root.Size.Height - 64);
             card.MaxHeight = height;
             card.Height = tall ? Math.Min(height, 920) : double.NaN;

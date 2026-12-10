@@ -17,6 +17,13 @@
                         <!-- Laid out as the settings cards are (SettingsCard in
                              ClockNativeSettingsPage.Controls.cs): the icon in the
                              text colour, a title over a secondary description. -->
+                        <StackPanel Spacing="8">
+                          <Grid Visibility="{x:Bind DateHeaderVisibility, Mode=OneWay}" ColumnSpacing="12" Margin="0,12,0,4">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                            <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="1" Text="{x:Bind DateHeader}" Style="{StaticResource CaptionTextBlockStyle}" Opacity="0.75"/>
+                            <Border Grid.Column="2" Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" VerticalAlignment="Center"/>
+                          </Grid>
                         <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="6" Padding="16,12" MinHeight="68">
                             <Grid ColumnSpacing="16"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                 <FontIcon Glyph="{x:Bind Glyph}" FontSize="20" VerticalAlignment="Center"/>
@@ -27,6 +34,7 @@
                                 <TextBlock Grid.Column="2" Text="{x:Bind Time, Mode=OneWay}" Opacity="0.62" VerticalAlignment="Center"/>
                             </Grid>
                         </Border>
+                        </StackPanel>
                     </DataTemplate>
                 </ItemsRepeater.ItemTemplate>
             </ItemsRepeater>

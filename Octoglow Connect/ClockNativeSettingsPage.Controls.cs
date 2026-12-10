@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Markup;
@@ -77,7 +77,20 @@ public sealed partial class ClockNativeSettingsPage
             _savesRunning++;
             running = true;
             SetSaveState(SaveState.Saving);
-            await operation(CancellationToken.None);
+            for (var attempt = 0; ; attempt++)
+            {
+                try { await operation(CancellationToken.None); break; }
+                catch (Exception error) when (attempt < 3 &&
+                    (error is TaskCanceledException || error is HttpRequestException http &&
+                     (!http.StatusCode.HasValue || (int)http.StatusCode.Value == 408 ||
+                      (int)http.StatusCode.Value == 429 || (int)http.StatusCode.Value >= 500)))
+                {
+                    // The serial gate preserves ordering; a newer edit for this
+                    // same control supersedes an older request that failed.
+                    if (_pendingSaves.ContainsKey(key)) break;
+                    await Task.Delay(350 * (attempt + 1));
+                }
+            }
             _savesRunning--;
             running = false;
             if (_savesRunning == 0 && _pendingSaves.Count == 0) SetSaveState(SaveState.Saved);
@@ -242,6 +255,7 @@ public sealed partial class ClockNativeSettingsPage
     private static FontIcon GlyphIcon(string glyph, double size = 20) => new()
     {
         Glyph = glyph,
+        FontFamily = new Microsoft.UI.Xaml.Media.FontFamily("Segoe Fluent Icons"),
         FontSize = size,
         VerticalAlignment = VerticalAlignment.Center,
     };
@@ -264,7 +278,7 @@ public sealed partial class ClockNativeSettingsPage
         return text;
     }
 
-    private static Grid HeaderGrid(string glyph, string title, string? description, FrameworkElement? control)
+    internal static Grid HeaderGrid(string glyph, string title, string? description, FrameworkElement? control)
     {
         var grid = new Grid { ColumnSpacing = 16, MinHeight = 40 };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -284,7 +298,7 @@ public sealed partial class ClockNativeSettingsPage
         return grid;
     }
 
-    private static Border SettingsCard(string glyph, string title, string? description = null, FrameworkElement? control = null)
+    internal static Border SettingsCard(string glyph, string title, string? description = null, FrameworkElement? control = null)
     {
         var card = CardBorder();
         card.Padding = new Thickness(16, 12, 16, 12);
@@ -437,7 +451,7 @@ public sealed partial class ClockNativeSettingsPage
 
     // Makes the preview action part of the picker instead of a separate square
     // beside it. The rest of the ComboBox remains the normal, native hit target.
-    private static Grid PreviewPicker(ComboBox picker, Button preview)
+    internal static Grid PreviewPicker(ComboBox picker, Button preview)
     {
         picker.HorizontalAlignment = HorizontalAlignment.Stretch;
         picker.Padding = new Thickness(48, picker.Padding.Top, picker.Padding.Right, picker.Padding.Bottom);
@@ -462,7 +476,7 @@ public sealed partial class ClockNativeSettingsPage
 
     // Just the switch, flush with the right edge like every other control: no
     // On/Off label, and not the 12px the template keeps after the knob for one.
-    private static ToggleSwitch Toggle(bool on) => new()
+    internal static ToggleSwitch Toggle(bool on) => new()
     {
         IsOn = on,
         OnContent = "",

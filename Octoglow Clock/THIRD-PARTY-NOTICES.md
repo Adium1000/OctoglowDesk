@@ -32,7 +32,7 @@ This file is generated from `Firmware/licenses/` by `python Firmware/builders/!b
 |---|---|---|---|
 | [Google Sans](https://github.com/googlefonts/googlesans) |  | OFL-1.1 | Copyright 2025 The Google Sans Project Authors (https://github.com/googlefonts/googlesans) |
 | [Roboto](https://github.com/googlefonts/roboto-classic) |  | OFL-1.1 | Copyright 2011 The Roboto Project Authors (https://github.com/googlefonts/roboto-classic) |
-| [Material Symbols](https://github.com/google/material-design-icons) |  | Apache-2.0 | Copyright Google LLC |
+| [Material Symbols and Material Icons](https://github.com/google/material-design-icons) |  | Apache-2.0 | Copyright Google LLC |
 
 ESP-IDF contains further open-source components, each under its own license; Espressif lists them at
 <https://docs.espressif.com/projects/esp-idf/en/stable/esp32s3/COPYRIGHT.html>.

@@ -21,7 +21,7 @@ public static class ScreenMirror
     private static readonly object Gate = new();
     private static bool _isOn;
     private static int _brightness;
-    private static byte[] _columns = new byte[32];
+    private static readonly byte[] _columns = new byte[32];
     private static ScreenMirrorState _state = ScreenMirrorState.Waiting;
     private static DateTime _lastUpdate;
 
@@ -85,14 +85,15 @@ public static class ScreenMirror
         bool changed;
         lock (Gate)
         {
+            bool pixelsChanged = !_columns.AsSpan().SequenceEqual(columns);
             changed = _state != ScreenMirrorState.Live ||
                       _isOn != on ||
                       _brightness != brightness ||
-                      !_columns.AsSpan().SequenceEqual(columns);
+                      pixelsChanged;
 
             _isOn = on;
             _brightness = brightness;
-            _columns = columns.ToArray();
+            if (pixelsChanged) columns.CopyTo(_columns, 0);
             _state = ScreenMirrorState.Live;
             _lastUpdate = DateTime.UtcNow;
         }
@@ -124,7 +125,7 @@ public static class ScreenMirror
 
             _isOn = false;
             _brightness = 0;
-            _columns = new byte[32];
+            Array.Clear(_columns);
             _state = ScreenMirrorState.Waiting;
             _lastUpdate = default;
         }

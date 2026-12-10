@@ -154,7 +154,7 @@ public partial class SenderBackend
     // Voicemeeter, Banana or Potato, 32 or 64 bit: voicemeeter(_x64),
     // voicemeeterpro(_x64), voicemeeter8(x64). Not its setup, Macro Buttons or
     // the other tools installed beside it.
-    private static bool IsVoicemeeterRunning()
+    internal static bool IsVoicemeeterRunning()
     {
         Process[] processes;
         try
@@ -258,7 +258,7 @@ public partial class SenderBackend
         await udp.SendAsync(packet, target, token);
     }
 
-    private sealed class VoicemeeterCapture : IDisposable
+    internal sealed class VoicemeeterCapture : IDisposable
     {
         private const int WindowSize = 1024;
         private readonly object _gate = new();
@@ -268,6 +268,7 @@ public partial class SenderBackend
         private readonly float[] _peaks = new float[32];
         private readonly int[] _peakHold = new int[32];
         private readonly AudioCapture _capture;
+        private long _cloudLastDataAt;
         private int _write;
         private int _count;
         // Nothing heard yet. Starting it at "now" counted the first seconds after
@@ -290,6 +291,8 @@ public partial class SenderBackend
         public static VoicemeeterCapture? TryStart(string bus) =>
             AudioCapture.Start(name => MatchesBus(name, bus)) is { } capture ? new VoicemeeterCapture(capture) : null;
 
+        internal static VoicemeeterCapture? TryStartDefaultOutput()=>AudioCapture.StartDefaultOutput() is {} capture?new VoicemeeterCapture(capture):null;
+
         private static bool MatchesBus(string name, string bus)
         {
             var upper = name.ToUpperInvariant();
@@ -305,6 +308,7 @@ public partial class SenderBackend
 
         private void OnData(byte[] buffer, int bytesRecorded)
         {
+            System.Threading.Volatile.Write(ref _cloudLastDataAt,Environment.TickCount64);
             var format = _capture.Format;
             var channels = Math.Max(1, format.Channels);
             var bytesPerSample = Math.Max(1, format.BitsPerSample / 8);
@@ -345,6 +349,14 @@ public partial class SenderBackend
             return (value & 0x800000) != 0 ? value | unchecked((int)0xFF000000) : value;
         }
 
+        internal byte[] BuildCloudLevels(int sensitivity=50){
+            if(Environment.TickCount64-System.Threading.Volatile.Read(ref _cloudLastDataAt)>250){var silent=new byte[96];Array.Fill(silent,(byte)128,32,64);return silent;}
+            var left=new float[512];var right=new float[512];int rate;
+            lock(_gate){rate=Math.Max(8000,_capture.Format.SampleRate);var count=Math.Min(_count,512);var start=(_write-count+_left.Length)%_left.Length;for(int i=0;i<count;i++){left[512-count+i]=_left[(start+i)%_left.Length];right[512-count+i]=_right[(start+i)%_right.Length];}}
+            var gain=MathF.Pow(10,(sensitivity-50)/40f);
+            for(int i=0;i<512;i++){left[i]*=gain;right[i]*=gain;}
+            return CloudAudioAnalysis.Build(left,right,rate);
+        }
         public byte[] BuildFrame(int mode, int sensitivity, bool autoStop, TimeSpan silenceTimeout, out bool active)
         {
             var left = new float[WindowSize];

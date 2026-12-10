@@ -323,11 +323,50 @@ public sealed partial class ClockNativeSettingsPage
 
     private void BuildNowPlayingContent(ClockDeviceState state)
     {
+        BuildNowPlayingSources(state);
+    }
+
+    private void BuildConnectNowPlayingContent(ClockDeviceState state)
+    {
         var mode = ChoiceBox(
             [(L("Artist și titlu", "Artist and title"), "0"), (L("Doar artistul", "Artist only"), "1"), (L("Doar titlul", "Title only"), "2")],
             Str(_nowPlayingState?.Int("npmode") ?? 0));
         mode.SelectionChanged += (_, _) => QueueSave("npmode", token => Post(token, "/npmode", ("mode", ChoiceValue(mode))), 0);
         Add(SettingsCard("", L("Text afișat", "Text shown"), L("Ce scrie pe matrice despre piesa care rulează.", "What the matrix says about what is playing."), mode));
+        var spectrum = Toggle(state.Bool("npVisualizer"));
+        var adaptive = Toggle(state.Bool("npAdaptiveIcon", true));
+        spectrum.Toggled += (_, _) => QueueSave("npVisualizer", token => Post(token, "/npvisualizer", ("enabled", spectrum.IsOn ? "1" : "0")), 0);
+        adaptive.Toggled += (_, _) => QueueSetting("npAdaptiveIcon", adaptive.IsOn ? "1" : "0");
+        var spectrumStyle = ChoiceBox([(L("Bare", "Bars"), "0"), (L("Oglindă", "Mirror"), "1"), (L("Puncte", "Dots"), "2"), (L("Bare segmentate", "Segmented bars"), "3"), (L("Puncte oglindite", "Mirrored dots"), "4")], Str(state.Int("npVisualizerStyle")));
+        spectrumStyle.SelectionChanged += (_, _) => QueueSave("npVisualizerStyle", token => Post(token, "/npvisualizer", ("style", ChoiceValue(spectrumStyle))), 0);
+        var sensitivity = NewSlider(0, 100, Math.Clamp(state.Int("npVisualizerSensitivity", 50), 0, 100), 200);
+        sensitivity.IsEnabled = state.Has("npVisualizerSensitivity");
+        sensitivity.ValueChanged += (_, args) => QueueSave("np-sensitivity", token => Post(token, "/npvisualizer", ("sensitivity", Str((int)Math.Round(args.NewValue)))), 200);
+        var advanced = new StackPanel { Spacing = 8, Width = Math.Clamp((XamlRoot?.Size.Width ?? 550) - 120, 240, 430) };
+        advanced.Children.Add(SettingsCard("\uE9D9", DeviceSettingsLabels.VisualizerStyle, null, spectrumStyle));
+        advanced.Children.Add(SettingsCard("\uE767", DeviceSettingsLabels.Sensitivity, DeviceSettingsLabels.AudioSensitivityDescription, SliderWithValue(sensitivity, Percent)));
+        var subDialog = new ContentDialog { XamlRoot = XamlRoot, RequestedTheme = ActualTheme,
+            Title = DialogHeading.Create("\uE9D9", L("Setări mini-vizualizator", "Mini visualizer settings")),
+            Content = advanced, CloseButtonText = L("Gata", "Done") };
+        subDialog.Resources["ContentDialogMaxWidth"] = 500;
+        var gear = TransparentIconButton("\uE713", 16);
+        gear.Width = gear.Height = 36; gear.MinWidth = 0; gear.Padding = new Thickness(0);
+        AutomationProperties.SetName(gear, L("Setări mini-vizualizator", "Mini visualizer settings"));
+        gear.Click += (_, _) =>
+        {
+            _tileSubDialogRequest = async () =>
+            {
+                _tileChildDialog = subDialog;
+                try { await subDialog.ShowAsync(); }
+                finally { _tileChildDialog = null; }
+            };
+            _tileDialog?.Hide();
+        };
+        Add(SettingsCard("\uE9D9", DeviceSettingsLabels.MiniVisualizer,
+            L("Înlocuiește iconița cu nivelurile audio.", "Replaces the icon with audio levels."), Inline(gear, spectrum)));
+        Add(SettingsCard("\uE8D6", L("Iconiță adaptivă", "Adaptive icon"),
+            L("Afișată când mini-vizualizatorul este oprit.", "Shown when the mini visualizer is off."), adaptive));
+
     }
 
     private void BuildScreenSaverContent(ClockDeviceState state)
@@ -362,7 +401,7 @@ public sealed partial class ClockNativeSettingsPage
             var toggle = Toggle(state.Bool(stateKey, true));
             toggle.Toggled += (_, _) => QueueSave("web-alert-" + arg,
                 token => Post(token, "/websett", (arg, toggle.IsOn ? "1" : "0")), 0);
-            Add(SettingsCard(arg switch { "access" => "\uE774", "login" => "\uE77B", "locked" => "\uE72E", _ => "\uE871" }, title, description, toggle));
+            Add(SettingsCard(WebAlertGlyph(arg), title, description, toggle));
         }
 
         Alert("webAlAccess", "access", L("Acces la interfața web", "Web interface access"),
@@ -387,15 +426,24 @@ public sealed partial class ClockNativeSettingsPage
             PlaceholderText = L("Textul care derulează pe ceas", "The text that scrolls on the clock"),
         };
         var field = SaveFieldCard("\uE70B", L("Mesaj", "Message"),
-            L("Un mesaj scurt, de cel mult 120 de caractere, care derulează pe ceas.", "A short message of up to 120 characters that scrolls on the clock."),
+            L("Un mesaj de cel mult 120 de octeți UTF-8, afișat pe ceas.", "A message of up to 120 UTF-8 bytes, shown on the clock."),
             memento,
             () => memento.Text.Trim() != savedMemento,
-            () =>
+            async () =>
             {
                 var value = memento.Text.Trim();
-                QueueSave("memento", token => Post(token, "/mementosett", ("text", value)), 0);
-                savedMemento = value;
-                return Task.CompletedTask;
+                if (System.Text.Encoding.UTF8.GetByteCount(value) > 120)
+                {
+                    ShowError(L("Textul poate avea cel mult 120 de octeți UTF-8.", "The text can contain up to 120 UTF-8 bytes."));
+                    return;
+                }
+                try
+                {
+                    await _saveGate.WaitAsync();
+                    try { await Post(CancellationToken.None, "/mementosett", ("text", value)); savedMemento = value; }
+                    finally { _saveGate.Release(); }
+                }
+                catch (Exception error) { ShowError(FriendlyError(error)); }
             });
         memento.TextChanged += (_, _) => field.Refresh();
         OnEnter(memento, field.Submit);
@@ -469,7 +517,7 @@ public sealed partial class ClockNativeSettingsPage
                 editorBuilt = true;
                 // Existing events start as lightweight headers. Construct the calendar
                 // and editable fields only if their row is opened.
-                var name = new TextBox { Text = row.Name, MaxLength = 23, PlaceholderText = L("Numele evenimentului", "Event name") };
+                var name = new TextBox { Text = row.Name, MaxLength = 23, Width = 220, PlaceholderText = L("Numele evenimentului", "Event name") };
                 AutomationProperties.SetName(name, L("Numele evenimentului", "Event name"));
                 var date = new CalendarDatePicker
                 {
@@ -478,7 +526,6 @@ public sealed partial class ClockNativeSettingsPage
                 };
                 var yearly = new CheckBox { Content = L("Anual", "Yearly"), IsChecked = row.Yearly };
                 var remove = ActionButton(L("Ștergeți evenimentul", "Delete the event"), "\uE74D");
-                var hint = Secondary(L("Completează numele și data pentru a salva evenimentul.", "Enter a name and date to save the event."));
                 var body = (StackPanel)expander.Content;
                 void AddEditorRow(UIElement child)
                 {
@@ -488,13 +535,11 @@ public sealed partial class ClockNativeSettingsPage
                 AddEditorRow(SubRow(L("Nume", "Name"), null, name));
                 AddEditorRow(SubRow(L("Data", "Date"), null, date));
                 AddEditorRow(SubRow(L("Repetare", "Repeat"), null, yearly));
-                AddEditorRow(SubBlock(null, null, hint));
                 AddEditorRow(SubRow("", null, remove));
                 void Refresh()
                 {
                     headerText[0].Text = string.IsNullOrWhiteSpace(row.Name) ? L("Eveniment nou", "New event") : row.Name;
                     headerText[1].Text = row.Date?.ToString("dd.MM.yyyy", Inv) ?? L("Alegeți data", "Pick the date");
-                    hint.Visibility = string.IsNullOrWhiteSpace(row.Name) || row.Date is null ? Visibility.Visible : Visibility.Collapsed;
                 }
                 name.TextChanged += (_, _) => { row.Name = name.Text; Refresh(); Save(); };
                 date.DateChanged += (_, args) => { row.Date = args.NewDate; Refresh(); Save(); };
@@ -552,6 +597,43 @@ public sealed partial class ClockNativeSettingsPage
         var hasKey = _weatherState?.Bool("hasKey") ?? state.Bool("wxHasKey");
         var city = _weatherState?.String("city", state.String("wxCity")) ?? state.String("wxCity");
 
+        var syncRing = new ProgressRing { Width = 18, Height = 18, IsActive = false, Visibility = Visibility.Collapsed };
+        var syncText = Secondary("");
+        Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { syncRing, syncText } });
+        CancellationTokenSource? weatherSync = null;
+        void TrackWeatherSync()
+        {
+            weatherSync?.Cancel();
+            var current = CancellationTokenSource.CreateLinkedTokenSource(_dialogToken);
+            weatherSync = current; syncRing.Visibility = Visibility.Visible; syncRing.IsActive = true;
+            syncText.Text = L("Se sincronizează vremea…", "Syncing weather…");
+            async Task Track()
+            {
+                try
+                {
+                    var until = DateTime.UtcNow.AddSeconds(45);
+                    while (DateTime.UtcNow < until)
+                    {
+                        await Task.Delay(500, current.Token);
+                        ClockDeviceState weather;
+                        try { weather = await ClockDeviceApi.GetJsonAsync(_device, "/weatherstate", current.Token); }
+                        catch (HttpRequestException) when (!current.IsCancellationRequested) { continue; }
+                        catch (TaskCanceledException) when (!current.IsCancellationRequested) { continue; }
+                        if (!weather.Has("sync")) throw new InvalidOperationException(L("Actualizați firmware-ul pentru verificarea sincronizării.", "Update firmware to check synchronization."));
+                        var result = weather.String("sync");
+                        if (result == "success") { syncText.Text = L("Vremea este sincronizată.", "Weather is synced."); return; }
+                        if (result is "error" or "missing" or "offline" or "clock") throw new InvalidOperationException(L("Setările au fost salvate, dar vremea nu a putut fi sincronizată.", "Settings were saved, but weather could not be synced."));
+                    }
+                    throw new InvalidOperationException(L("Sincronizarea meteo a expirat.", "Weather synchronization timed out."));
+                }
+                catch (OperationCanceledException) { }
+                catch (Exception error) { if (!current.IsCancellationRequested) syncText.Text = FriendlyError(error); }
+                finally { if (ReferenceEquals(weatherSync, current)) { syncRing.IsActive = false; syncRing.Visibility = Visibility.Collapsed; weatherSync = null; } current.Dispose(); }
+            }
+            _ = Track();
+        }
+        _dialogCleanups.Add(() => weatherSync?.Cancel());
+
         // The key comes first, as in the web interface: the place search below needs it.
         AddSection(L("Cheie API", "API key"));
         var (keyView, key) = SecretField(savedKey ?? "", L("Cheie OpenWeatherMap", "OpenWeatherMap key"));
@@ -565,7 +647,7 @@ public sealed partial class ClockNativeSettingsPage
             () =>
             {
                 var typed = key.Password.Trim();
-                QueueSave("weather-key", token => Post(token, "/weathersett", ("apikey", typed)), 0);
+                QueueSave("weather-key", async token => { await Post(token, "/weathersett", ("apikey", typed)); TrackWeatherSync(); }, 0);
                 savedKey = typed;
                 hasKey = true;
                 return Task.CompletedTask;
@@ -609,8 +691,14 @@ public sealed partial class ClockNativeSettingsPage
                 // A key typed but not saved yet is tried for the search too.
                 var typedKey = key.Password.Trim();
                 if (typedKey.Length > 0 && typedKey != savedKey) path += "&key=" + Uri.EscapeDataString(typedKey);
-                var result = await ClockDeviceApi.GetJsonAsync(_device, path, cancellation.Token);
-                if (cancellation.IsCancellationRequested) return;
+                ClockDeviceState? result = null;
+                for (var attempt = 0; attempt < 80; attempt++)
+                {
+                    try { result = await ClockDeviceApi.GetJsonAsync(_device, path, cancellation.Token); break; }
+                    catch (HttpRequestException error) when (error.StatusCode == System.Net.HttpStatusCode.ServiceUnavailable && error.Message.Contains("PENDING", StringComparison.Ordinal) && attempt < 79)
+                    { await Task.Delay(250, cancellation.Token); }
+                }
+                if (cancellation.IsCancellationRequested || result is null) return;
                 places = result.Items()
                     .Select(place => new { Place = place, Latitude = place.Double("lat", double.NaN), Longitude = place.Double("lon", double.NaN) })
                     .Where(found => !double.IsNaN(found.Latitude) && !double.IsNaN(found.Longitude) && found.Place.String("name").Length > 0)
@@ -645,10 +733,10 @@ public sealed partial class ClockNativeSettingsPage
             if (place is null) return;
             searching?.Cancel();
             city = place.Label;
-            QueueSave("weather-place", token => Post(token, "/weathersett",
+            QueueSave("weather-place", async token => { await Post(token, "/weathersett",
                 ("lat", place.Latitude.ToString("0.####", Inv)),
                 ("lon", place.Longitude.ToString("0.####", Inv)),
-                ("name", place.Label)), 0);
+                ("name", place.Label)); TrackWeatherSync(); }, 0);
             sender.Text = city;
             sender.ItemsSource = null;
             places = new List<WeatherPlace>();

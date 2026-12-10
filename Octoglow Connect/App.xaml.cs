@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -52,8 +52,9 @@ public partial class App : Application
         }
 
         // Macro's CDC channel can still work if raw HID/tray setup fails.
-        MacroSerialBus.Instance.Start();
+        MacroSerialBus.Start();
         DeviceHub.Start();
+        LightDuoRuntime.Start();
         BrowserDownloadsBridge.Start();
         MainWindow.AppWindow.Closing += (_, args) =>
         {
@@ -198,9 +199,10 @@ public partial class App : Application
         StopTrayMemoryReduction();
         DeskClockSession.Stop();
         BrowserDownloadsBridge.Stop();
+        LightDuoRuntime.Stop();
         DeviceHub.Dispose();
         MacropadInputBus.Shutdown();
-        MacroSerialBus.Instance.Dispose();
+        MacroSerialBus.Dispose();
         _trayService?.Dispose();
         _messageRouter?.Dispose();
         _activationListenerCts?.Cancel();

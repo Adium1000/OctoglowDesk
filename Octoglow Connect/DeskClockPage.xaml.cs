@@ -1,3 +1,4 @@
+using System.Numerics;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -126,6 +127,7 @@ public sealed partial class DeskClockPage : Page
         if (!DispatcherQueue.TryEnqueue(() =>
             {
                 Interlocked.Exchange(ref _screenRenderQueued, 0);
+                if (!_subscribed) return;
                 RenderScreen();
                 // The picture stopping is how the web interface notices the clock
                 // has gone, and it is how this notices too.
@@ -518,6 +520,7 @@ public sealed partial class DeskClockPage : Page
     private const double LedPitch = 20;
     private const double LitLedSize = 14;
     private const double UnlitLedSize = 8;
+    private static readonly Vector3 UnlitLedScale = new((float)(UnlitLedSize / LitLedSize), (float)(UnlitLedSize / LitLedSize), 1);
     private const double UnlitLedOpacity = 0.42;
 
     private void CreateScreenLeds()
@@ -530,15 +533,17 @@ public sealed partial class DeskClockPage : Page
                 var cy = y * LedPitch + LedPitch / 2;
                 var led = new Ellipse
                 {
-                    Width = UnlitLedSize,
-                    Height = UnlitLedSize,
+                    Width = LitLedSize,
+                    Height = LitLedSize,
+                    CenterPoint = new Vector3((float)(LitLedSize / 2), (float)(LitLedSize / 2), 0),
+                    Scale = UnlitLedScale,
                     Fill = _screenLedOffBrush,
                     Opacity = UnlitLedOpacity,
                     IsHitTestVisible = false,
                 };
 
-                Canvas.SetLeft(led, cx - UnlitLedSize / 2);
-                Canvas.SetTop(led, cy - UnlitLedSize / 2);
+                Canvas.SetLeft(led, cx - LitLedSize / 2);
+                Canvas.SetTop(led, cy - LitLedSize / 2);
                 ScreenCanvas.Children.Add(led);
                 _screenLeds[y, x] = led;
             }
@@ -573,12 +578,9 @@ public sealed partial class DeskClockPage : Page
                 var led = _screenLeds[y, x];
                 if (lit != wasLit)
                 {
-                    var size = lit ? LitLedSize : UnlitLedSize;
+                    // Scaling around the centre leaves the grid layout fixed during playback.
+                    led.Scale = lit ? Vector3.One : UnlitLedScale;
                     led.Fill = lit ? _screenLedOnBrush : _screenLedOffBrush;
-                    led.Width = size;
-                    led.Height = size;
-                    Canvas.SetLeft(led, x * LedPitch + (LedPitch - size) / 2);
-                    Canvas.SetTop(led, y * LedPitch + (LedPitch - size) / 2);
                 }
 
                 led.Opacity = lit ? level : UnlitLedOpacity;

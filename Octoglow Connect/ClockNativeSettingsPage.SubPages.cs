@@ -183,7 +183,7 @@ public sealed partial class ClockNativeSettingsPage
     // The same card carrying the setting the page it opens is about - the one
     // that applies to every tile - so the common change takes no trip inside.
     // The control keeps the press to itself; the rest of the card opens the page.
-    private static Button NavCard(string glyph, string title, string? description, FrameworkElement? control, Action open)
+    internal static Button NavCard(string glyph, string title, string? description, FrameworkElement? control, Action open)
     {
         var button = CardButton();
         var chevron = new FontIcon { Glyph = "", FontSize = 14, Opacity = 0.72 };
@@ -222,7 +222,7 @@ public sealed partial class ClockNativeSettingsPage
     }
 
     // Changes what an ActionButton says, laid out the way ActionButton lays it out.
-    private static void SetActionButton(Button button, string text, string glyph)
+    internal static void SetActionButton(Button button, string text, string glyph)
     {
         button.Content = new StackPanel
         {

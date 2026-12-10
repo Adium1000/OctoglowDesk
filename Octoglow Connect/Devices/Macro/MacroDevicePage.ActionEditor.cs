@@ -57,9 +57,11 @@ public sealed partial class MacroDevicePage
         return field;
     }
 
-    private async Task ShowActionEditorAsync(int tab, string slot, string label)
+    private async Task ShowActionEditorAsync(int tab, string slot, string label, bool hold = false)
     {
-        var original = _configuration!.Get(tab, slot);
+        IReadOnlyList<MacroInstalledApp> installed = [];
+        bool appsLoading = false, appsLoaded = false;
+        var original = hold ? _configuration!.GetHold(tab, slot) : _configuration!.Get(tab, slot);
         var originalHost = original.Type == MacroActionType.Application ? MacroHostStore.Find(original.Value) : null;
         var currentKind = original.Type switch
         {
@@ -70,7 +72,8 @@ public sealed partial class MacroDevicePage
             MacroActionType.NextTab => "next",
             MacroActionType.PreviousTab => "previous",
             MacroActionType.GoToTab => "goto",
-            MacroActionType.Application => originalHost?.IsClock == true ? "clock" : "application",
+            MacroActionType.SystemHold => "system",
+            MacroActionType.Application => originalHost?.IsClock == true ? "clock" : originalHost?.IsFile == true ? "file" : "application",
             _ => "none",
         };
         var type = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch };
@@ -85,13 +88,15 @@ public sealed partial class MacroDevicePage
             (M("Tabul anterior", "Previous tab"), "previous"),
             (M("Mergi la un tab", "Go to tab"), "goto"),
             (M("Deschide o aplicație", "Open an application"), "application"),
+            (M("Deschide un fișier", "Open a file"), "file"),
         })
             type.Items.Add(new ComboBoxItem { Content = choice.Label, Tag = choice.Kind });
         if (MacroHostStore.AllowOtherOctoglowDevices || currentKind == "clock")
             type.Items.Add(new ComboBoxItem { Content = M("Controlează un dispozitiv Octoglow", "Control an Octoglow device"), Tag = "clock" });
+        if (hold && (slot == "b7" || (slot == "knob" && _configuration!.HasEncoder)))
+            type.Items.Add(new ComboBoxItem { Content = M("Funcție implicită", "Default system action"), Tag = "system" });
         type.SelectedItem = type.Items.OfType<ComboBoxItem>()
             .First(item => (string)item.Tag == currentKind);
-
         var fields = new StackPanel { Spacing = 14, Margin = new Thickness(0, 12, 0, 0) };
         var error = new InfoBar { IsOpen = false, IsClosable = true, Severity = InfoBarSeverity.Error };
         ComboBox? key1 = null, key2 = null, media = null, scroll = null, target = null, appPicker = null;
@@ -166,20 +171,44 @@ public sealed partial class MacroDevicePage
                 fields.Children.Add(Explanation(M("Connect trebuie să ruleze, iar ceasul să fie conectat la rețea. Dacă lista este goală, adaugă întâi ceasul în Connect. Oprirea ecranului folosește modul Somn; o notificare îl poate trezi.",
                     "Connect must be running and the clock reachable on the network. If the list is empty, add the clock to Connect first. Screen off uses Sleep; a notification can wake it.")));
             }
-            else if (selected == "application")
+            else if (selected is "application" or "file")
             {
-                var apps = MacroHostStore.Applications;
-                if (apps.Count == 0)
-                    fields.Children.Add(Explanation(M("Adaugă mai întâi o aplicație în secțiunea Aplicații.",
-                        "Add an application in the Applications section first.")));
+                if (selected == "application" && !appsLoaded)
+                {
+                    fields.Children.Add(Explanation(M("Se încarcă aplicațiile Windows…", "Loading Windows applications…")));
+                    if (!appsLoading) _ = LoadAppsAsync();
+                    return;
+                }
+                appPicker = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch };
+                if (selected == "file")
+                {
+                    foreach (var app in MacroHostStore.Files)
+                        appPicker.Items.Add(new ComboBoxItem { Content = app.Name, Tag = app });
+                }
                 else
                 {
-                    appPicker = Choices(apps.Select(app => ($"{app.Name}  ·  #{app.Id}", app.Id)).ToArray(), original.Value);
-                    fields.Children.Add(EditorField(M("Aplicație", "Application"), appPicker));
-                    fields.Children.Add(Explanation(M("Calea rămâne în Connect; firmware-ul reține doar ID-ul.",
-                        "The path stays in Connect; firmware stores only the ID.")));
+                    var targets = new HashSet<string>(installed.Select(a => a.Target), StringComparer.OrdinalIgnoreCase);
+                    foreach (var app in installed)
+                        appPicker.Items.Add(new ComboBoxItem { Content = app.Name, Tag = app });
+                    foreach (var app in MacroHostStore.Applications.Where(a => !targets.Contains(a.Path)))
+                        appPicker.Items.Add(new ComboBoxItem { Content = app.Name, Tag = app });
                 }
+                appPicker.SelectedItem = appPicker.Items.OfType<ComboBoxItem>().FirstOrDefault(item =>
+                    item.Tag is MacroHostApplication saved && saved.Id == original.Value ||
+                    item.Tag is MacroInstalledApp found && originalHost is not null &&
+                        string.Equals(found.Target, originalHost.Path, StringComparison.OrdinalIgnoreCase));
+                fields.Children.Add(EditorField(selected == "file" ? M("Fișier", "File") : M("Aplicație", "Application"), appPicker));
+                fields.Children.Add(Explanation(M("Calea rămâne în Connect; firmware-ul reține doar ID-ul.",
+                    "The path stays in Connect; firmware stores only the ID.")));
             }
+        }
+        async Task LoadAppsAsync()
+        {
+            appsLoading = true;
+            try { installed = await MacroInstalledApps.LoadAsync(); }
+            catch { installed = []; }
+            appsLoaded = true;
+            if ((type.SelectedItem as ComboBoxItem)?.Tag as string == "application") BuildFields();
         }
         BuildFields();
         type.SelectionChanged += (_, _) => BuildFields();
@@ -230,13 +259,19 @@ public sealed partial class MacroDevicePage
                     "next" => new MacroAction(MacroActionType.NextTab),
                     "previous" => new MacroAction(MacroActionType.PreviousTab),
                     "goto" => new MacroAction(MacroActionType.GoToTab, Key1: Selected(target!)),
-                    "application" when appPicker is not null =>
-                        new MacroAction(MacroActionType.Application, Value: Selected(appPicker)),
+                    "application" or "file" when appPicker?.SelectedItem is ComboBoxItem item =>
+                        new MacroAction(MacroActionType.Application, Value: item.Tag switch {
+                            MacroHostApplication saved => saved.Id,
+                            MacroInstalledApp found => MacroHostStore.Applications.FirstOrDefault(a =>
+                                string.Equals(a.Path, found.Target, StringComparison.OrdinalIgnoreCase))?.Id ??
+                                MacroHostStore.Add(found.Name, found.Target, isShellApp: found.IsShellApp, autoDetected: true).Id,
+                            _ => throw new InvalidOperationException(M("Alege o aplicație sau un fișier.", "Choose an application or file.")) }),
                     "clock" => ClockAction(),
-                    "application" => throw new InvalidOperationException(M("Adaugă mai întâi o aplicație.", "Add an application first.")),
+                    "system" when hold => new MacroAction(MacroActionType.SystemHold),
+                    "application" or "file" => throw new InvalidOperationException(M("Adaugă mai întâi o aplicație.", "Add an application first.")),
                     _ => new MacroAction(MacroActionType.None),
                 };
-                if (_configuration is { TabCount: > 1 } config &&
+                if (!hold && _configuration is { TabCount: > 1 } config &&
                     MacroConfiguration.Slots.Take(8).Contains(slot) &&
                     !IsTabSwitch(action, tab) && !HasTabSwitch(config, tab, slot))
                 {
@@ -247,8 +282,13 @@ public sealed partial class MacroDevicePage
                     return;
                 }
                 dialog.IsPrimaryButtonEnabled = false;
-                await MacroSerialBus.Instance.SaveMappingAsync(tab, slot, action);
-                _configuration?.Set(tab, slot, action);
+                if (hold) {
+                    await _serial.SaveHoldMappingAsync(tab, slot, action);
+                    _configuration?.SetHold(tab, slot, action);
+                } else {
+                    await _serial.SaveMappingAsync(tab, slot, action);
+                    _configuration?.Set(tab, slot, action);
+                }
                 saved = true;
                 args.Cancel = false;
             }

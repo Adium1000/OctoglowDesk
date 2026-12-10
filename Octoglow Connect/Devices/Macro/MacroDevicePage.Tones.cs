@@ -18,16 +18,33 @@ public sealed partial class MacroDevicePage
         _toneDeviceKey = "";
         if (!config.SupportsNamedTonePacks)
             for (var pack = 1; pack <= 5; pack++) config.SetCustomToneName(pack, $"Custom {pack}");
-        // HID identity, not the changing COM number. Never share names between
-        // unrelated USB devices or use a global fallback cache key.
-        string? path;
-        try { path = await Task.Run(() => MacropadIdentity.FindAll().Select(d => d.Path)
-            .OrderBy(p => p, StringComparer.OrdinalIgnoreCase).FirstOrDefault()); }
-        catch (Exception error) { ShowMacroMessage(InfoBarSeverity.Warning, error.Message); return; }
-        _toneDeviceKey = string.IsNullOrEmpty(path) ? "" : Convert.ToHexString(
-            System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(path.ToUpperInvariant())));
-        if (string.IsNullOrEmpty(_toneDeviceKey)) return;
+        // The selected physical USB container, never the first HID interface.
+        _toneDeviceKey = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+            Encoding.UTF8.GetBytes(_serial.DeviceId.ToUpperInvariant())));
         var names = MacroHostStore.GetToneNames(_toneDeviceKey);
+        // Migrate the former single-board HID-path cache only when one Macro is
+        // attached. With two boards that fallback could assign the wrong names.
+        if (!IsCloud && MacroSerialBus.PresentCount == 1 && names.All(name => name is null))
+        {
+            try
+            {
+                var path = await Task.Run(() => MacropadIdentity.FindAll().Select(d => d.Path)
+                    .OrderBy(p => p, StringComparer.OrdinalIgnoreCase).FirstOrDefault());
+                if (!string.IsNullOrEmpty(path))
+                {
+                    var oldKey = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+                        Encoding.UTF8.GetBytes(path.ToUpperInvariant())));
+                    var oldNames = MacroHostStore.GetToneNames(oldKey);
+                    for (var pack = 1; pack <= 5; pack++)
+                        if (oldNames[pack - 1] is { } name)
+                        {
+                            MacroHostStore.SetToneName(_toneDeviceKey, pack, name);
+                            names[pack - 1] = name;
+                        }
+                }
+            }
+            catch (Exception error) { ShowMacroMessage(InfoBarSeverity.Warning, error.Message); }
+        }
         for (var pack = 1; pack <= 5; pack++)
         {
             var name = names[pack - 1];
@@ -47,7 +64,7 @@ public sealed partial class MacroDevicePage
                 try
                 {
                     if (config.GetCustomToneName(pack) != name)
-                        await MacroSerialBus.Instance.SaveCustomToneNameAsync(pack, name);
+                        await _serial.SaveCustomToneNameAsync(pack, name);
                     MacroHostStore.SetToneName(_toneDeviceKey, pack, null);
                 }
                 catch (Exception error) { ShowMacroMessage(InfoBarSeverity.Warning, error.Message); continue; }
@@ -75,7 +92,7 @@ public sealed partial class MacroDevicePage
             if (string.IsNullOrEmpty(deviceKey))
                 throw new IOException(M("Identitatea USB nu este disponibilă. Reconectează Macro.", "USB identity unavailable. Reconnect Macro."));
             IntegrationContent.IsHitTestVisible = false;
-            await MacroSerialBus.Instance.DeleteCustomToneAsync(pack);
+            await _serial.DeleteCustomToneAsync(pack);
             MacroHostStore.SetToneName(deviceKey, pack, "");
         }
         catch (Exception error) { ShowMacroMessage(InfoBarSeverity.Error, error.Message); }
@@ -103,7 +120,7 @@ public sealed partial class MacroDevicePage
     private void RenderCustomTonePage()
     {
         var config = _configuration;
-        if (config is null || !MacroSerialBus.Instance.IsConnected)
+        if (config is null || !_serial.IsConnected)
         {
             IntegrationContent.Children.Add(Explanation(M("Conectează Octoglow Macro pentru a edita tonurile.",
                 "Connect Octoglow Macro to edit tones.")));
@@ -202,7 +219,7 @@ public sealed partial class MacroDevicePage
                     if (!config.SupportsNamedTonePacks && string.IsNullOrEmpty(_toneDeviceKey))
                         throw new InvalidOperationException(M("Identitatea USB nu este disponibilă. Reconectează Macro.", "USB identity unavailable. Reconnect Macro."));
                     if (config.SupportsNamedTonePacks)
-                        await MacroSerialBus.Instance.SaveCustomToneNameAsync(pack, value);
+                        await _serial.SaveCustomToneNameAsync(pack, value);
                     if (!string.IsNullOrEmpty(_toneDeviceKey))
                         MacroHostStore.SetToneName(_toneDeviceKey, pack, config.SupportsNamedTonePacks ? null : value);
                     config.SetCustomToneName(pack, value);

@@ -79,8 +79,8 @@ def missing_glyphs():
 
 def build():
     parts = [
-        "// FISIER GENERAT - nu edita manual.",
-        "// Sursa: " + ", ".join(a for a, _ in ASSETS) + ", fonts/, licenses/",
+        "// Generated file - do not edit by hand.",
+        "// Sources: " + ", ".join(a for a, _ in ASSETS) + ", fonts/, licenses/",
         "// Regenerate with: python builders/!buildall.py",
         "#pragma once",
         "#include <pgmspace.h>",

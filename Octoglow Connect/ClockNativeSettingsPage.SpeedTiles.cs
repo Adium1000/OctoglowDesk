@@ -23,6 +23,7 @@ public sealed partial class ClockNativeSettingsPage
         var fullKey = tile + "GaugeFull";
         var mph = state.Bool(mphKey);
 
+        AddSection(L("Afișare viteză", "Speed display"));
         var unit = ChoiceBox([("KM/H", "0"), ("MPH", "1")], mph ? "1" : "0", 140);
         Add(SettingsCard("", L("Unitate de viteză", "Speed unit"),
             L("Cum afișează ceasul viteza.", "How the clock shows the speed."), unit));
@@ -64,12 +65,20 @@ public sealed partial class ClockNativeSettingsPage
             L("Viteza la care gauge-ul se umple, în km/h, în oricare unitate.", "The speed at which the gauge is full, in km/h, whichever the unit."),
             Inline(full, new TextBlock { Text = "km/h", Opacity = 0.72, VerticalAlignment = VerticalAlignment.Center }));
         Add(fullCard);
+        var gaugeHint = SuggestionBox(L("De reținut", "Heads up"), "\uE946",
+            [SuggestionInfoRow("\uE7BA", L("Viteza în MPH", "Speed in MPH"),
+              L("La 100 MPH sau mai mult, textul poate fi adaptat pentru a încăpea; unele stiluri nu afișează unitatea MPH.",
+                "At 100 MPH or higher, text may be adjusted to fit; some styles omit the MPH unit."))]);
+        Add(gaugeHint);
 
-        // The end of the scale only means something to a gauge.
-        void ShowGaugeParts() => SetExpanded(fullCard, ChoiceValue(style) != "0");
+        // Show the heads-up only for MPH gauges.
+        void ShowGaugeParts(bool animate = true) { SetExpanded(fullCard, ChoiceValue(style) != "0", animate); SetExpanded(gaugeHint, ChoiceValue(style) != "0" && ChoiceValue(unit) == "1", animate); }
 
         unit.SelectionChanged += (_, _) =>
+        {
             QueueSave("speedunit:" + mphKey, token => Post(token, "/speedunit", (mphKey, ChoiceValue(unit))), 0);
+            ShowGaugeParts();
+        };
         style.SelectionChanged += (_, _) =>
         {
             QueueSave("speedunit:" + gaugeKey, token => Post(token, "/speedunit", (gaugeKey, ChoiceValue(style))), 0);
@@ -85,7 +94,7 @@ public sealed partial class ClockNativeSettingsPage
             var value = Math.Clamp((int)Math.Round(args.NewValue), SpeedGauge.FullMinimum, SpeedGauge.FullMaximum);
             QueueSave("speedunit:" + fullKey, token => Post(token, "/speedunit", (fullKey, Str(value))), 450);
         };
-        ShowGaugeParts();
+        ShowGaugeParts(false);
 
         if (tile == "beamng")
         {

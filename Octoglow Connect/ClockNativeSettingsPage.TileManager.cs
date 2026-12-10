@@ -45,6 +45,7 @@ public sealed partial class ClockNativeSettingsPage
         public required string NowPlayingKey { get; init; }
     }
 
+    private readonly Dictionary<string, Border> _liveTileMarkers = new();
     private ReorderList? _circuitList;
     private ReorderList? _priorityList;
     private Dictionary<string, CircuitTile>? _circuitTiles;
@@ -54,6 +55,8 @@ public sealed partial class ClockNativeSettingsPage
     // Which tiles are out of the Tile Manager, shared with the web interface's
     // add and remove buttons: one bit per circuit tile id and per priority tile.
     private int _tileHiddenMask;
+    private string? _pendingReminderReset;
+    private string? _pendingCanvasReset;
     private int _prioHiddenMask;
     private ReorderList? _dragList;
     private string? _dragKey;
@@ -67,6 +70,7 @@ public sealed partial class ClockNativeSettingsPage
         _prioHiddenMask = state.Int("prioHidden");
         _nowPlayingIsPriority = state.Bool("nowPlayingIsPriority");
         _rowToggles.Clear();
+        _liveTileMarkers.Clear();
         _tileRunButtons.Clear();
         _tileLines.Clear();
         _tileErrors.Clear();
@@ -89,6 +93,14 @@ public sealed partial class ClockNativeSettingsPage
         _linesQbit = null;
         _linesBambu = null;
         _linesAb = null;
+        AddSection(L("Profiluri", "Profiles"));
+        TextBlock? profileSummary = null;
+        var profileCard = NavCard("\uE77B", L("Profiluri", "Profiles"),
+            L("Profil curent: –", "Current profile: –"),
+            () => _ = OpenProfilesAndRefreshAsync(profileSummary));
+        profileSummary = (profileCard.Content as Grid)?.Children.OfType<StackPanel>().FirstOrDefault()?.Children.OfType<TextBlock>().LastOrDefault();
+        Add(profileCard);
+        if (profileSummary is not null) _ = RefreshProfileSummaryAsync(profileSummary);
         // The web interface's Tile Manager opens on its display settings.
         BuildAppearanceSection(state);
         BuildCircuitSection(state);
@@ -163,9 +175,23 @@ public sealed partial class ClockNativeSettingsPage
 
     private void BuildPrioritySection(ClockDeviceState state)
     {
-        AddSection(L("Tile-uri prioritare", "Priority Tiles"),
-            L("Apar peste circuit cât timp au ceva de arătat; când sunt mai multe active, câștigă cel mai de sus. Redare curentă stă fie aici, fie în circuit: trageți-o dintr-o listă în cealaltă.",
-              "They show over the circuit while they have something to show; when several are active, the highest one wins. Now Playing sits either here or in the circuit: drag it from one list to the other."));
+        _priorityRecentMode = state.Bool("priorityRecent");
+        var heading = new Grid { Margin = new Thickness(2, 28, 0, 2) };
+        heading.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        heading.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        heading.Children.Add(new TextBlock { Text = L("Tile-uri prioritare", "Priority Tiles"), Style = Resource<Style>("BodyStrongTextBlockStyle"), VerticalAlignment = VerticalAlignment.Center });
+        var prioritySettings = TransparentIconButton("\uE713", 16);
+        prioritySettings.IsEnabled = state.Has("priorityRecent");
+        ToolTipService.SetToolTip(prioritySettings, L("Setări tile-uri prioritare", "Priority tile settings"));
+        AutomationProperties.SetName(prioritySettings, L("Setări tile-uri prioritare", "Priority tile settings"));
+        prioritySettings.Click += async (_, _) => await ShowPrioritySettingsAsync();
+        Grid.SetColumn(prioritySettings, 1);
+        heading.Children.Add(prioritySettings);
+        Add(heading);
+        var hint = Secondary(L("Apar peste circuit cât timp au ceva de arătat. Poți alege ordinea de prioritate din setări. Redare curentă poate fi aici sau în circuit.",
+            "They appear over the circuit while active. Choose how priority works in settings. Now Playing can be here or in the circuit."));
+        hint.Margin = new Thickness(2, 0, 0, 8);
+        Add(hint);
 
         var priority = new ReorderList { IsCircuit = false, NowPlayingKey = NowPlayingPriorityKey };
         _priorityList = priority;
@@ -199,7 +225,7 @@ public sealed partial class ClockNativeSettingsPage
             // games' tiles have their look - unit, gauge - the progress tiles their
             // bar, and the web interface's alerts a switch each, on a clock whose
             // firmware has them.
-            var settingsKey = key is "notif" or "gamefps" or "lowbattery" ? null
+            var settingsKey = key is "gamefps" or "lowbattery" ? null
                 : key is "webaccess" && !state.Has("webAlAccess") ? null
                 : key is "ets2" or "beamng" or "assetto" or "nfsu2" or "nfsmw" or "nfsc" && !state.Has(key + "Mph") ? null
                 : key is "browserdownloads" or "qbittorrent" or "bambu" && !state.Has(BarStyleKey(key)) ? null
@@ -215,6 +241,34 @@ public sealed partial class ClockNativeSettingsPage
         SyncRows(priority);
         Add(priority.Host);
         Add(AddTileButton(priority));
+    }
+
+    private bool _priorityRecentMode;
+
+    private async Task ShowPrioritySettingsAsync()
+    {
+        if (XamlRoot is null) return;
+        var listOrder = Toggle(!_priorityRecentMode);
+        listOrder.Toggled += (_, _) =>
+        {
+            _priorityRecentMode = !listOrder.IsOn;
+            var value = _priorityRecentMode ? "1" : "0";
+            QueueSave("priorityRecent", token => Post(token, "/settings", ("priorityRecent", value)), 0);
+        };
+        var card = SettingsCard("\uE8FD", L("Prioritate după listă", "Prioritize by list order"),
+            L("Când este oprită, activitatea nouă o întrerupe pe cea curentă, apoi aceasta revine dacă este încă activă.",
+              "When off, a new activity interrupts the current one; the previous activity resumes if it is still active."), listOrder);
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = DialogHeading.Create("\uE713", L("Setări tile-uri prioritare", "Priority tile settings")),
+            Content = card,
+            CloseButtonText = L("Gata", "Done"),
+            DefaultButton = ContentDialogButton.Close,
+            RequestedTheme = ActualTheme,
+        };
+        try { await dialog.ShowAsync(); }
+        catch (System.Runtime.InteropServices.COMException) { }
     }
 
     private ToggleSwitch FeatureToggle(ClockDeviceState state, string stateKey, string path, string key)
@@ -290,13 +344,7 @@ public sealed partial class ClockNativeSettingsPage
         ToggleSwitch? toggle,
         string? settingsKey)
     {
-        var grid = new Grid { ColumnSpacing = 12, MinHeight = 40 };
-        foreach (var width in new[] { GridLength.Auto, GridLength.Auto, new GridLength(1, GridUnitType.Star), GridLength.Auto })
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = width });
-
-        var grip = new FontIcon { Glyph = "", FontSize = 14, Opacity = 0.5, VerticalAlignment = VerticalAlignment.Center };
-        ToolTipService.SetToolTip(grip, L("Trage ca să muți", "Drag to move"));
-        grid.Children.Add(grip);
+        var grid = ManagerGrid();
 
         // A tile fed by an online service carries an exclamation mark on the
         // corner of its icon while that service gives it nothing, and its line
@@ -306,19 +354,7 @@ public sealed partial class ClockNativeSettingsPage
         FrameworkElement icon = GlyphIcon(glyph);
         if (online)
         {
-            var mark = Themed<Border>(
-                $"<Border {XamlNs} Background='{{ThemeResource SystemFillColorCriticalBrush}}' Width='14' Height='14' CornerRadius='7' " +
-                "HorizontalAlignment='Right' VerticalAlignment='Bottom' Margin='0,0,-6,-5' Visibility='Collapsed'/>");
-            mark.Child = new TextBlock
-            {
-                Text = "!",
-                FontSize = 10,
-                FontWeight = Microsoft.UI.Text.FontWeights.Bold,
-                Foreground = new SolidColorBrush(Microsoft.UI.Colors.White),
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(0, -1, 0, 0),
-            };
+            var mark = ManagerWarningBadge();
             _tileWarns[id] = mark;
             icon = new Grid { VerticalAlignment = VerticalAlignment.Center, Children = { icon, mark } };
         }
@@ -336,9 +372,7 @@ public sealed partial class ClockNativeSettingsPage
         }
         if (online && subtitle is not null)
         {
-            var failure = Themed<TextBlock>(
-                $"<TextBlock {XamlNs} Foreground='{{ThemeResource SystemFillColorCriticalBrush}}' TextTrimming='CharacterEllipsis' Visibility='Collapsed'/>");
-            failure.Style = Resource<Style>("CaptionTextBlockStyle");
+            var failure = ManagerErrorLine();
             text.Children.Add(failure);
             _tileErrors[id] = failure;
         }
@@ -369,17 +403,21 @@ public sealed partial class ClockNativeSettingsPage
         Grid.SetColumn(actions, 3);
         grid.Children.Add(actions);
 
+        var liveMarker = Themed<Border>($"<Border {XamlNs} Width='3' CornerRadius='1.5' HorizontalAlignment='Left' IsHitTestVisible='False' Background='{{ThemeResource AccentFillColorDefaultBrush}}'/>");
+        liveMarker.Opacity = 0;
+        liveMarker.Margin = new Thickness(-10, 2, 0, 2);
+        if (AnimationsEnabled) liveMarker.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(200) };
+        Grid.SetColumnSpan(liveMarker, 4);
+        grid.Children.Add(liveMarker);
+        _liveTileMarkers[id] = liveMarker;
+
         var before = DropMarker(VerticalAlignment.Top);
         var after = DropMarker(VerticalAlignment.Bottom);
         grid.Children.Add(before);
         grid.Children.Add(after);
         list.Markers[key] = (before, after);
 
-        var row = CardBorder();
-        row.Padding = new Thickness(10, 8, 16, 8);
-        row.Child = grid;
-        row.CanDrag = true;
-        row.AllowDrop = true;
+        var row = ManagerBorder(grid);
         AutomationProperties.SetName(row, title);
 
         row.DragStarting += (_, args) =>
@@ -437,7 +475,7 @@ public sealed partial class ClockNativeSettingsPage
         return button;
     }
 
-    private static Button TransparentIconButton(string glyph, double size) => new()
+    internal static Button TransparentIconButton(string glyph, double size) => new()
     {
         Content = new FontIcon { Glyph = glyph, FontSize = size },
         Padding = new Thickness(8),
@@ -511,14 +549,12 @@ public sealed partial class ClockNativeSettingsPage
             var description = list.IsCircuit ? TileDescription(id) : PriorityDescription(key);
             var glyph = list.IsCircuit ? TileGlyph(id) ?? "" : PriorityGlyph(key);
             Button? card = null;
-            card = NavCard(glyph, name, description, () =>
+            card = ManagerPickerCard(glyph, name, description, () =>
             {
                 AddTile(list, key);
                 cards.Children.Remove(card);
                 if (cards.Children.Count == 0) dialog.Hide();
             });
-            // A plus rather than a chevron: this adds, it doesn't open anything.
-            card.Content = HeaderGrid(glyph, name, description, new FontIcon { Glyph = "", FontSize = 14, Opacity = 0.72 });
             cards.Children.Add(card);
         }
         try
@@ -592,8 +628,11 @@ public sealed partial class ClockNativeSettingsPage
         // Taking a tile out switches it off as well, so it is worth one question.
         var confirmed = await ConfirmAsync(
             L($"Scoți „{title}” din listă?", $"Remove “{title}” from the list?"),
-            L("Tile-ul se oprește și nu mai apare pe ceas. Îl poți pune înapoi oricând din „Adaugă un tile”.",
-              "The tile switches off and no longer shows on the clock. You can put it back any time with “Add a tile”."),
+            list.IsCircuit && key == "5"
+              ? L("Textul mementoului va fi șters. Poți adăuga tile-ul din nou.", "The reminder text will be deleted. You can add the tile again.")
+              : list.IsCircuit && key == "6" ? L("Desenul va fi șters. Poți adăuga tile-ul din nou.", "The drawing will be deleted. You can add the tile again.")
+              : L("Tile-ul se oprește și nu mai apare pe ceas. Îl poți pune înapoi oricând din „Adaugă un tile”.",
+                  "The tile switches off and no longer shows on the clock. You can put it back any time with “Add a tile”."),
             L("Scoate", "Remove"));
         if (confirmed) RemoveTile(list, key);
     }
@@ -611,6 +650,8 @@ public sealed partial class ClockNativeSettingsPage
     {
         if (list.IsCircuit)
         {
+            if (key == "5") _pendingReminderReset = Guid.NewGuid().ToString("N");
+            if (key == "6") _pendingCanvasReset = Guid.NewGuid().ToString("N");
             _tileHiddenMask |= 1 << int.Parse(key, Inv);
             SyncRows(list);
             SetCircuitEnabled(key, false);
@@ -638,8 +679,14 @@ public sealed partial class ClockNativeSettingsPage
         UpdateAddButtons();
     }
 
-    private void SaveHiddenMasks() => QueueSave("tilehidden", token => Post(token, "/tilehidden",
-        ("circuit", Str(_tileHiddenMask)), ("prio", Str(_prioHiddenMask))), 0);
+    private void SaveHiddenMasks() => QueueSave("tilehidden", async token =>
+    {
+        var reset = _pendingReminderReset;
+        var canvasReset = _pendingCanvasReset;
+        await Post(token, "/tilehidden", ("circuit", Str(_tileHiddenMask)), ("prio", Str(_prioHiddenMask)), ("memoReset", reset ?? ""), ("canvasReset", canvasReset ?? ""));
+        if (_pendingReminderReset == reset) _pendingReminderReset = null;
+        if (_pendingCanvasReset == canvasReset) _pendingCanvasReset = null;
+    }, 0);
 
     private void RevealRow(ReorderList list, string key)
     {
@@ -781,7 +828,7 @@ public sealed partial class ClockNativeSettingsPage
     }
 
     // The line that shows where a dragged row will land, drawn on the edge of the row it hovers.
-    private static Rectangle DropMarker(VerticalAlignment edge)
+    internal static Rectangle DropMarker(VerticalAlignment edge)
     {
         var marker = Themed<Rectangle>(
             $"<Rectangle {XamlNs} Height='3' RadiusX='1.5' RadiusY='1.5' IsHitTestVisible='False' Visibility='Collapsed' " +

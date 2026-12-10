@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
@@ -17,6 +17,10 @@
     <EnableAotAnalyzer>true</EnableAotAnalyzer>
     <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
     <ImplicitUsings>enable</ImplicitUsings>
+    <!-- Nested beta checkouts are independent projects, not application sources. -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);Beta\**;Backups\**;Browser Companion\**</DefaultItemExcludes>
+    <!-- Keep debug symbols in development builds, outside release distributions. -->
+    <CopyOutputSymbolsToPublishDirectory>false</CopyOutputSymbolsToPublishDirectory>
     <ApplicationIcon>Assets\octoglow_logo.ico</ApplicationIcon>
     <AssemblyName>OctoglowConnect</AssemblyName>
     <RootNamespace>OctoglowSender</RootNamespace>
@@ -31,6 +35,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Content Include="Assets\macro-apps.ps1" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Include="LICENSE" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Include="THIRD-PARTY-NOTICES.md" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Include="Licenses\**\*.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
@@ -39,7 +44,9 @@
     <Content Include="Assets\octoglow_macro.svg" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Assets\octoglow_logo.ico" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Assets\macropad-nobg.png" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Assets\macro-cloud.png" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Assets\smartclock-nobg_2.png" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Assets\light-duo.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="Assets\Guides\*.png" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="BrowserExtension\**\*" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

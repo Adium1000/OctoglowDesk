@@ -1,4 +1,4 @@
-using System.Net;
+﻿using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
 
@@ -12,6 +12,8 @@ internal sealed class ClockDeviceState
 
     // Whether the clock sent the field at all - how a feature newer than its
     // firmware is told apart from one that is merely switched off.
+    public ClockDeviceState Object(string name) => new(_root.GetProperty(name));
+    public string Raw => _root.GetRawText();
     public bool Has(string name) => _root.ValueKind == JsonValueKind.Object && _root.TryGetProperty(name, out _);
 
     public bool Bool(string name, bool fallback = false) =>
@@ -98,6 +100,7 @@ internal static class ClockDeviceApi
 
     public static async Task<ClockDeviceState> GetStateAsync(DeviceDescriptor? device, CancellationToken token)
     {
+        if (device?.Kind == DeviceKind.LightDuo) return await LightDuoDeviceApi.FullStateAsync(device, token);
         var json = await SendAsync(device, HttpMethod.Get, "/state", null, token);
         using var document = JsonDocument.Parse(json);
         return new ClockDeviceState(document.RootElement);
@@ -128,6 +131,14 @@ internal static class ClockDeviceApi
         IEnumerable<KeyValuePair<string, string>> values,
         CancellationToken token) =>
         SendAsync(device, HttpMethod.Post, path, new FormUrlEncodedContent(values), token);
+
+    public static async Task<ClockDeviceState> PostForJsonAsync(DeviceDescriptor? device, string path,
+        IEnumerable<KeyValuePair<string, string>> values, CancellationToken token)
+    {
+        var json = await SendAsync(device, HttpMethod.Post, path, new FormUrlEncodedContent(values), token);
+        using var document = JsonDocument.Parse(json);
+        return new ClockDeviceState(document.RootElement);
+    }
 
     // The response exactly as the clock sent it - a backup keeps /state as it is.
     public static Task<string> GetTextAsync(DeviceDescriptor? device, string path, CancellationToken token) =>
@@ -217,6 +228,11 @@ internal static class ClockDeviceApi
         CancellationToken token,
         bool requireConfiguredTarget = false)
     {
+        if (device?.Kind == DeviceKind.LightDuo)
+        {
+            if (requireConfiguredTarget) throw new InvalidOperationException("This action requires the configured Clock.");
+            return await LightDuoDeviceApi.SendAsync(device, method, path, content, token);
+        }
         await Gate.WaitAsync(token);
         try
         {
@@ -317,7 +333,9 @@ internal static class ClockDeviceApi
         var body = await response.Content.ReadAsStringAsync(token);
         if (response.IsSuccessStatusCode) return body;
         var detail = string.IsNullOrWhiteSpace(body) ? response.ReasonPhrase : ClockErrorText(body);
-        throw new HttpRequestException($"Ceasul a răspuns cu {(int)response.StatusCode}: {detail}", null, response.StatusCode);
+        var message = AppStrings.IsEnglish ? $"The clock responded with {(int)response.StatusCode}: {detail}"
+                                           : $"Ceasul a răspuns cu {(int)response.StatusCode}: {detail}";
+        throw new HttpRequestException(message, null, response.StatusCode);
     }
 
     // {"ok":false,"err":"..."} from the clock reads as its message.

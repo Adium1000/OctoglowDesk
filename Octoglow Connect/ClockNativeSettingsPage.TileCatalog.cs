@@ -35,7 +35,7 @@ public sealed partial class ClockNativeSettingsPage
         0 => L("Ora", "Time"),
         1 => L("Data", "Date"),
         2 => L("Temperatura", "Temperature"),
-        3 => L("Redare curentă", "Now Playing"),
+        3 => DeviceSettingsLabels.NowPlaying,
         4 => L("Meteo", "Weather"),
         5 => L("Memento", "Reminder"),
         6 => L("Desen", "Drawing"),
@@ -114,7 +114,7 @@ public sealed partial class ClockNativeSettingsPage
         "lowbattery" => L("Baterie scăzută pe dispozitivul extern", "External Device Low Battery"),
         "voicemeeter" => "Voicemeeter",
         "ets2" => "Euro Truck Simulator 2",
-        "nowplaying" => L("Redare curentă", "Now Playing"),
+        "nowplaying" => DeviceSettingsLabels.NowPlaying,
         "stopwatch" => L("Cronometru", "Stopwatch"),
         "timer" => "Timer",
         "webaccess" => L("Alerte", "Alerts"),
@@ -283,7 +283,7 @@ public sealed partial class ClockNativeSettingsPage
     [
         ("Marymba", "0"), ("Tiko", "1"), ("Mako", "2"), (L("Segmente", "Segments"), "3"),
         (L("Segmente pline", "Solid Segments"), "4"), ("Bold", "5"), ("Italic", "6"),
-        (L("Țopăit", "Bouncy"), "7"), (L("Bloc", "Block"), "10"),
+        (L("Țopăit", "Bouncy"), "7"), (L("Bloc", "Block"), "10"), ("Squarish", "11"),
     ];
 
     private static (string, string)[] TransitionChoices() =>
@@ -356,6 +356,7 @@ public sealed partial class ClockNativeSettingsPage
             (L("Căști", "Headphones"), "40"),
             (L("Avertizare", "Warning"), "41"), (L("Focalizare obiect", "Object focus"), "42"), (L("Informație", "Info"), "43"),
             (L("Cip", "Chip"), "44"),
+            (L("Setări", "Settings"), "45"), (L("Receptor telefon", "Telephone handset"), "46"), (L("Controler", "Controller"), "47"), (L("Inimă", "Heart"), "48"), (L("Casă", "Home"), "49"), (L("Cană", "Mug"), "50"),
         ];
         var box = new ComboBox
         {
@@ -364,20 +365,27 @@ public sealed partial class ClockNativeSettingsPage
             Padding = new Thickness(5, 0, 8, 0),
         };
         var visuals = new Dictionary<ComboBoxItem, (string Label, int Icon)>();
+        // Name the native icon without changing selection 0: it can still
+        // follow the tile automatically while the same glyph remains findable.
+        var defaultName = names.FirstOrDefault(entry => entry.Item2 == Str(defaultSelection)).Item1;
         foreach (var (label, value) in names)
         {
             _ = int.TryParse(value, NumberStyles.Integer, Inv, out var selection);
+            // Keep a separately selectable fixed icon for dynamic defaults.
+            if (automaticLabel is null && selection != 0 && selection == defaultSelection) continue;
             var resolvedIcon = selection == 0 ? defaultSelection : selection;
+            var displayLabel = selection == 0 && automaticLabel is null && !string.IsNullOrEmpty(defaultName)
+                ? $"{label} ({defaultName})" : label;
             var item = new ComboBoxItem
             {
-                Content = new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center },
+                Content = new TextBlock { Text = displayLabel, VerticalAlignment = VerticalAlignment.Center },
                 Tag = value,
                 MinHeight = 34,
                 Padding = new Thickness(5, 0, 8, 0),
             };
-            visuals[item] = (label, resolvedIcon);
+            visuals[item] = (displayLabel, resolvedIcon);
             box.Items.Add(item);
-            if (selection == selected) box.SelectedItem = item;
+            if (selection == selected || (automaticLabel is null && selection == 0 && selected == defaultSelection)) box.SelectedItem = item;
         }
         if (box.SelectedIndex < 0 && box.Items.Count > 0) box.SelectedIndex = 0;
 
@@ -400,7 +408,7 @@ public sealed partial class ClockNativeSettingsPage
 
     private static StackPanel IconChoiceContent(string label, int selection)
     {
-        var pattern = selection >= 1 && selection <= IconPatterns.Length
+        var pattern = selection == -1 ? new byte[] { 0x3C, 0x7E, 0xC3, 0xBD, 0x9D, 0x8D, 0x7E, 0x3C } : selection >= 1 && selection <= IconPatterns.Length
             ? IconPatterns[selection - 1]
             : AutoIconPattern;
         var icon = new Grid { Width = 26, Height = 26 };
@@ -529,5 +537,11 @@ public sealed partial class ClockNativeSettingsPage
         [0xC3, 0x81, 0x18, 0x18, 0x00, 0x3C, 0x81, 0xC3],
         [0x00, 0x18, 0x18, 0x00, 0x18, 0x18, 0x18, 0x00],
         [0x24, 0x7E, 0xC3, 0x5A, 0x5A, 0xC3, 0x7E, 0x24],
+        [0x18, 0x5A, 0x3C, 0xE7, 0xE7, 0x3C, 0x5A, 0x18],
+        [0x60, 0xF0, 0xE0, 0xC0, 0xE0, 0x76, 0x3F, 0x1E],
+        [0x00, 0x7E, 0xDD, 0x8B, 0xDF, 0xE7, 0xC3, 0x00],
+        [0x66, 0xFF, 0xFF, 0xFF, 0x7E, 0x3C, 0x18, 0x00],
+        [0x18, 0x3C, 0x7E, 0xFF, 0x7E, 0x66, 0x66, 0x66],
+        [0x50, 0x28, 0x00, 0xFC, 0xFF, 0xFD, 0xFF, 0x78],
     ];
 }

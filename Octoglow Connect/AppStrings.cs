@@ -1,4 +1,4 @@
-namespace OctoglowSender;
+﻿namespace OctoglowSender;
 public static class AppStrings
 {
     private static string _language = ResolveLanguage(ConfigStore.Load().Language);
@@ -100,6 +100,7 @@ public static class AppStrings
         ["settings.hideWifiDescription"] = ("Nu le mai afișa când nu răspund. Păstrează datele de conectare pentru revenirea lor automată.", "Hide them when they stop responding. Keep their sign-in details so they return automatically."),
         ["settings.showDeviceRefresh"] = ("Arată butoanele de reîmprospătare ale dispozitivului", "Show device refresh buttons"),
         ["settings.showDeviceRefreshDescription"] = ("Arată reîmprospătarea manuală în panourile și setările dispozitivelor Octoglow din rețea.", "Show manual refresh in Octoglow network device panels and settings."),
+        ["notification.grouped"] = ("{0} notificari {1}", "{0} notifications {1}"),
         ["activity.last"] = ("Ultima activitate", "Latest activity"), ["activity.empty"] = ("Încă nu există activitate.", "No activity yet."),
         ["customize.title"] = ("Setări Octoglow Clock", "Octoglow Clock settings"), ["customize.description"] = ("Panoul dispozitivului se deschide folosind datele salvate la Conexiune.", "The device panel opens using the credentials saved in Connection."), ["customize.reload"] = ("Reîncarcă", "Reload"), ["customize.back"] = ("Înapoi la dispozitiv", "Back to device"), ["customize.missing"] = ("Salvează mai întâi o adresă IP validă în pagina Conexiune.", "Save a valid IP address in the Connection page first."), ["customize.errorTitle"] = ("Panoul nu este disponibil", "Panel unavailable"), ["customize.error"] = ("Nu s-a putut încărca panoul device-ului.", "The device panel could not be loaded.")
     };

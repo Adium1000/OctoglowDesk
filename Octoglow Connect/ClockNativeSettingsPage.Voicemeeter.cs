@@ -29,7 +29,7 @@ public sealed partial class ClockNativeSettingsPage
         var sensitivity = NewSlider(10, 100, Math.Clamp(state.Int("vmSensitivity", 60), 10, 100), 250);
         sensitivity.ValueChanged += (_, args) => QueueSave("vm-sensitivity",
             token => Post(token, "/settings", ("vmSensitivity", Str((int)Math.Round(args.NewValue)))), 250);
-        Add(SettingsCard("\uE767", L("Sensibilitate", "Sensitivity"),
+        Add(SettingsCard("\uE767", DeviceSettingsLabels.Sensitivity,
             L("Ridică nivelul pentru surse mai silențioase; valorile mari aprind mai mulți pixeli.",
               "Raises quieter sources; higher values light more pixels."),
             SliderWithValue(sensitivity, Percent)));

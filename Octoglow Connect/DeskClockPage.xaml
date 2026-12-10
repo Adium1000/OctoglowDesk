@@ -98,11 +98,13 @@
                             <ResourceDictionary x:Key="Default">
                                 <StaticResource x:Key="SelectorBarItemForegroundSelected" ResourceKey="AccentTextFillColorPrimaryBrush" />
                                 <StaticResource x:Key="SelectorBarItemForegroundPointerOver" ResourceKey="TextFillColorPrimaryBrush" />
+                                        <StaticResource x:Key="SelectorBarItemForegroundPressed" ResourceKey="TextFillColorPrimaryBrush" />
                                 <StaticResource x:Key="SelectorBarItemBackgroundPointerOver" ResourceKey="SubtleFillColorSecondaryBrush" />
                             </ResourceDictionary>
                             <ResourceDictionary x:Key="Light">
                                 <StaticResource x:Key="SelectorBarItemForegroundSelected" ResourceKey="AccentTextFillColorPrimaryBrush" />
                                 <StaticResource x:Key="SelectorBarItemForegroundPointerOver" ResourceKey="TextFillColorPrimaryBrush" />
+                                        <StaticResource x:Key="SelectorBarItemForegroundPressed" ResourceKey="TextFillColorPrimaryBrush" />
                                 <StaticResource x:Key="SelectorBarItemBackgroundPointerOver" ResourceKey="SubtleFillColorSecondaryBrush" />
                             </ResourceDictionary>
                         </ResourceDictionary.ThemeDictionaries>

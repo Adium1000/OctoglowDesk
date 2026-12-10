@@ -117,6 +117,7 @@ public:
 // hash rather than a list of names in a fixed order, so a new setting needs
 // nothing here - putUChar()/putBool() pack whatever they are given.
 #define CFG_PACK_KEY  "cfgPack"
+#define CFG_PREV_KEY  "cfgPrev"
 #define CFG_PACK_MAX  512   // records - far more one-byte settings than there are
 #define CFG_PACK_REC  5     // the key's hash, little-endian, then the value
 
@@ -132,6 +133,15 @@ static inline uint32_t cfgKeyHash(const char* key) {
 static inline uint32_t cfgPackHashAt(const uint8_t* pack, size_t i) {
   const uint8_t* p = pack + i * CFG_PACK_REC;
   return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+
+// NVS checks blob CRCs; also reject malformed or unsorted packs before the
+// binary search can interpret corrupt records as settings.
+static inline bool cfgPackValid(const uint8_t* pack, size_t len) {
+  if (!pack || !len || len % CFG_PACK_REC || len > CFG_PACK_MAX * CFG_PACK_REC) return false;
+  size_t count = len / CFG_PACK_REC;
+  for (size_t i=1;i<count;i++) if (cfgPackHashAt(pack,i-1) >= cfgPackHashAt(pack,i)) return false;
+  return true;
 }
 
 static inline bool cfgPackFind(const uint8_t* pack, size_t count, const char* key, uint8_t& value) {
@@ -157,11 +167,16 @@ class SettingsWriter {
   nvs_handle_t handle = 0;
   esp_err_t error = ESP_OK;
   bool changed = false;
+  char failedKey[32] = "";
   uint8_t* pack = nullptr;   // CFG_PACK_MAX records, filled by putUChar()
   size_t packCount = 0;
-  void record(esp_err_t result) {
+  void record(esp_err_t result, const char* key) {
     if (result == ESP_OK) changed = true;
-    else if (error == ESP_OK) error = result;
+    else if (error == ESP_OK) {
+      error = result;
+      strncpy(failedKey, key, sizeof(failedKey)-1);
+      failedKey[sizeof(failedKey)-1] = '\0';
+    }
   }
   // False when there is no pack to put it in (no memory for it, or full): the
   // value is then written as a key of its own, as before the pack.
@@ -224,18 +239,36 @@ class SettingsWriter {
     sortPack();
     size_t len = packCount * CFG_PACK_REC, oldLen = 0;
     bool same = false;
-    if (nvs_get_blob(handle, CFG_PACK_KEY, nullptr, &oldLen) == ESP_OK && oldLen == len) {
-      uint8_t* old = (uint8_t*)malloc(len ? len : 1);
+    uint8_t* old = nullptr;
+    if (nvs_get_blob(handle, CFG_PACK_KEY, nullptr, &oldLen) == ESP_OK && oldLen && oldLen <= CFG_PACK_MAX * CFG_PACK_REC) {
+      old = (uint8_t*)malloc(oldLen);
       if (old && nvs_get_blob(handle, CFG_PACK_KEY, old, &oldLen) == ESP_OK)
-        same = memcmp(old, pack, len) == 0;
-      free(old);
+        same = oldLen == len && memcmp(old, pack, len) == 0;
+      else { free(old); old = nullptr; }
     }
+    if (!same && old && cfgPackValid(old, oldLen)) {
+      // Best effort: keep the previous valid packed settings only when there
+      // is plenty of spare NVS space. Never erase data to make room for it.
+      nvs_stats_t stats;
+      size_t reserve = (oldLen + 31) / 32 + 128;
+      if (nvs_get_stats(settingsPartitionFor("settings"), &stats) == ESP_OK && stats.free_entries >= reserve) {
+        size_t previousLen = 0; bool alreadySaved = false;
+        if (nvs_get_blob(handle, CFG_PREV_KEY, nullptr, &previousLen) == ESP_OK && previousLen == oldLen) {
+          uint8_t* previous = (uint8_t*)malloc(previousLen);
+          if (previous && nvs_get_blob(handle, CFG_PREV_KEY, previous, &previousLen) == ESP_OK)
+            alreadySaved = memcmp(previous, old, oldLen) == 0;
+          free(previous);
+        }
+        if (!alreadySaved && nvs_set_blob(handle, CFG_PREV_KEY, old, oldLen) == ESP_OK) nvs_commit(handle);
+      }
+    }
+    free(old);
     if (!same) {
       esp_err_t r = nvs_set_blob(handle, CFG_PACK_KEY, pack, len);
       // A full partition: the single keys the pack replaces make the room.
       if (r == ESP_ERR_NVS_NOT_ENOUGH_SPACE && purgePacked())
         r = nvs_set_blob(handle, CFG_PACK_KEY, pack, len);
-      record(r);
+      record(r, CFG_PACK_KEY);
       // Without the pack the single keys are all there is; keep them.
       if (r != ESP_OK) return;
     }
@@ -243,7 +276,8 @@ class SettingsWriter {
   }
 public:
   bool begin() {
-    error = nvs_open("settings", NVS_READWRITE, &handle);
+    error = settingsNvsOpen("settings", NVS_READWRITE, &handle);
+    if (error != ESP_OK) strcpy(failedKey, "open");
     if (error == ESP_OK) pack = (uint8_t*)malloc(CFG_PACK_MAX * CFG_PACK_REC);
     return error == ESP_OK;
   }
@@ -251,31 +285,57 @@ public:
     if (packPut(key, value)) return;
     uint8_t old;
     if (nvs_get_u8(handle, key, &old) != ESP_OK || old != value)
-      record(nvs_set_u8(handle, key, value));
+      record(nvs_set_u8(handle, key, value), key);
   }
   void putBool(const char* key, bool value) { putUChar(key, value ? 1 : 0); }
   void putUShort(const char* key, uint16_t value) {
     uint16_t old;
     if (nvs_get_u16(handle, key, &old) != ESP_OK || old != value)
-      record(nvs_set_u16(handle, key, value));
+      record(nvs_set_u16(handle, key, value), key);
   }
   void putUInt(const char* key, uint32_t value) {
     uint32_t old;
     if (nvs_get_u32(handle, key, &old) != ESP_OK || old != value)
-      record(nvs_set_u32(handle, key, value));
+      record(nvs_set_u32(handle, key, value), key);
   }
   void putString(const char* key, const char* value) {
+    // These fields have an empty, zero-initialized default. Omitting an empty
+    // value saves NVS entries while keeping non-empty values and backups intact.
+    bool optionalEmpty = (!strcmp(key, "ntSound0") || !strcmp(key, "ntSound1") ||
+                          !strcmp(key, "ntSound2") || !strcmp(key, "ntSound3") ||
+                          !strcmp(key, "wxCity") || !strcmp(key, "wxApiKey") ||
+                          !strcmp(key, "socH0") || !strcmp(key, "socK0") ||
+                          !strcmp(key, "memoText"));
+    if (optionalEmpty && !value[0]) {
+      size_t size = 0;
+      esp_err_t found = nvs_get_str(handle, key, nullptr, &size);
+      if (found == ESP_OK) record(nvs_erase_key(handle, key), key);
+      else if (found != ESP_ERR_NVS_NOT_FOUND) record(found, key);
+      return;
+    }
     char old[256];
     size_t size = sizeof(old);
     if (nvs_get_str(handle, key, old, &size) != ESP_OK || strcmp(old, value) != 0)
-      record(nvs_set_str(handle, key, value));
+      record(nvs_set_str(handle, key, value), key);
   }
   void putBytes(const char* key, const void* value, size_t length) {
+    if ((!strcmp(key, "canvasBmp") || !strcmp(key, "cdEvents")) && value) {
+      const uint8_t* bytes = static_cast<const uint8_t*>(value);
+      bool allZero = true;
+      for (size_t i = 0; i < length && allZero; ++i) allZero = bytes[i] == 0;
+      if (allZero) {
+        size_t size = 0;
+        esp_err_t found = nvs_get_blob(handle, key, nullptr, &size);
+        if (found == ESP_OK) record(nvs_erase_key(handle, key), key);
+        else if (found != ESP_ERR_NVS_NOT_FOUND) record(found, key);
+        return;
+      }
+    }
     uint8_t old[256];
     size_t size = sizeof(old);
     if (length > sizeof(old) || nvs_get_blob(handle, key, old, &size) != ESP_OK ||
         size != length || memcmp(old, value, length) != 0)
-      record(nvs_set_blob(handle, key, value, length));
+      record(nvs_set_blob(handle, key, value, length), key);
   }
   void putFloat(const char* key, float value) { putBytes(key, &value, sizeof(value)); }
   bool end() {
@@ -286,11 +346,13 @@ public:
     }
     if (changed) {
       esp_err_t result = nvs_commit(handle);
-      if (error == ESP_OK) error = result;
+      if (error == ESP_OK && result != ESP_OK) { error = result; strcpy(failedKey, "commit"); }
     }
     nvs_close(handle);
     return error == ESP_OK;
   }
+  esp_err_t errorCode() const { return error; }
+  const char* errorKey() const { return failedKey; }
 };
 
 // Fixed-capacity JSON staging buffer: append arbitrary-length fragments without

@@ -1,0 +1,20 @@
+{
+  "version": "0.1.5",
+  "connectExe": "C:\\Users\\Adi\\Desktop\\My Projects\\OctoglowDesk\\Octoglow Connect\\bin\\Publish\\NativeAot-0.1.5\\OctoglowConnect.exe",
+  "firmwareFolder": "C:\\Users\\Adi\\Desktop\\Octoglow Light Duo\\Firmware\\Releases\\0.1.5",
+  "firmwareSketch": "C:\\Users\\Adi\\Desktop\\Octoglow Light Duo\\Firmware\\Octoglow\\Octoglow.ino",
+  "connectBackup": "C:\\Users\\Adi\\Desktop\\My Projects\\OctoglowDesk\\Octoglow Connect\\Backups\\LightDuo-before-0.1.5-20261203-005653",
+  "firmwareBackup": "C:\\Users\\Adi\\Desktop\\Octoglow Light Duo\\Backups\\Firmware-before-0.1.5-20261203-005653",
+  "changedFiles": 13,
+  "connectIntegrationChecks": 62,
+  "connectExeSha256": "df0bc03d856c7397f640dc3e306beb8e684a7e7601093abe43d6cfeff5448ec0",
+  "firmwareSha256": {
+    "Octoglow.ino.bin": "b8f3f6141b598fa00aa256000aed22cfb09ec10543ad566925d989f4bd74a728",
+    "Octoglow.ino.bootloader.bin": "3494404029d3ed3516741c894f6c45e1ba41d7abdce3e41cd7b5b9f120c7354d",
+    "Octoglow.ino.merged.bin": "764571fab3e14571afb5b1c26f8e5e7972dfe0158d8935b7ca200851cff56dfb",
+    "Octoglow.ino.partitions.bin": "6d574ef034d3df9cc43f75e69b0ab9d6a6e6904c8393a1a8cb1a9e789e24adef"
+  },
+  "archivesCreated": false,
+  "hardwareFlashed": false,
+  "computerUse": false
+}

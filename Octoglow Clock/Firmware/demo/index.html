@@ -4740,6 +4740,10 @@
     box-shadow: none
   }
 
+  .tile-item .lic {
+    transition: background-color var(--m3-fx-d) var(--m3-ease), color var(--m3-fx-d) var(--m3-ease);
+  }
+
   .tile-item.tile-live .lic {
     background: var(--pri);
     color: var(--on-pri)
@@ -5316,7 +5320,21 @@
   </script>
   <script>
     /* ===== Web UI Language (i18n) ===== */
-    var I18N_TR = {"Litere Mako cu trase verticale duble și aspect mai dens.":"Mako letters with doubled vertical strokes and a denser look.","Mod":"Mode","Muncă":"Work","Pauză":"Break","Pauză lungă":"Long break","Muncă, pauză, muncă... iar după ultima rundă o pauză lungă. Fiecare parte pornește singură, cu sunetul ei (Sunete pentru evenimente).":"Work, break, work... and after the last round a long break. Each part starts by itself, with its own sound (Sounds for Events).","Muncă (minute, 1-120)":"Work (minutes, 1-120)","Pauză (minute, 1-60)":"Break (minutes, 1-60)","Pauză lungă (minute, 1-60)":"Long break (minutes, 1-60)","Runde până la pauza lungă (2-8)":"Rounds before the long break (2-8)","Reporniți ciclul":"Restart the cycle","Pomodoro: pauză":"Pomodoro: break","Pomodoro: muncă":"Pomodoro: work","Sunet când se termină o rundă de muncă":"Sound when a round of work ends","Sunet când se termină o pauză":"Sound when a break ends","Numărătoare inversă":"Countdown","Setări numărătoare inversă":"Countdown Settings","Zilele rămase până la un eveniment al dumneavoastră":"The days left to an event of yours","Evenimente (cel mult 5)":"Events (up to 5)","Ceasul arată cel mai apropiat, de ex. „Crăciun 89z”, iar în ziua lui „Crăciun azi”.":"The clock shows the nearest, e.g. “Christmas 89d”, and on the day “Christmas today”.","Adăugați eveniment":"Add event","Nume, ex: Crăciun":"Name, e.g. Christmas","Se repetă în fiecare an":"Comes back every year","Anual":"Yearly","Ștergeți":"Delete","Niciun eveniment în viitor":"No upcoming event","Nu s-au putut salva evenimentele":"Couldn't save the events","Data invalida":"Invalid date","Nume în rețea":"Network name","Ceasul răspunde și la acest nume, nu doar la adresa IP. Dacă aveți mai multe ceasuri, dați-le nume diferite.":"The clock answers to this name as well as to its IP address. If you have several clocks, give them different names.","Nume (litere mici, cifre și cratimă, cel mult 32)":"Name (lowercase letters, digits and hyphens, up to 32)","Folosiți litere mici, cifre și cratimă (nu la început sau la sfârșit), cel mult 32":"Use lowercase letters, digits and hyphens (not at the start or end), up to 32","Numele poate avea litere mici, cifre si cratima (nu la capete), cel mult 32":"The name can have lowercase letters, digits and hyphens (not at the ends), up to 32","Numele nu a putut fi salvat":"The name could not be saved","Ceasul se numește acum ":"The clock is now called ","Logările sunt blocate până la repornirea ceasului":"Signing in is blocked until the clock restarts","Fontul clasic al ceasului: litere de 5 coloane, cu litere mici.":"The clock's classic font: 5-column letters, with lowercase.","Îngust: 3 coloane și doar majuscule, ca să încapă mai mult text.":"Narrow: 3 columns and capitals only, so more text fits.","4 coloane, cu forme rotunjite și litere mici adevărate.":"4 columns, rounded, with real lowercase.","Ca un afișaj cu șapte segmente, cu goluri între segmente.":"Like a seven-segment display, with gaps between the segments.","Tot șapte segmente, cu colțurile aprinse, ca liniile să se unească.":"Seven segments too, with the corners lit so the strokes join up.","Gros: verticale de 2 coloane, doar majuscule.":"Heavy: two-column uprights, capitals only.","Mako înclinat spre dreapta.":"Mako leaning to the right.","Majusculele Mako sar în sus și în jos, pe toate cele 8 rânduri.":"Mako's capitals hopping up and down, over all 8 rows.","Text de probă":"Sample text","Scrieți un text":"Type some text","Folosiți":"Use","Stil afișaj":"Display style","Cadran":"Dial","Bară":"Bar","Capătul scalei (km/h)":"End of the scale (km/h)","Viteza la care gauge-ul se umple. Cifrele gauge-urilor au fonturile lor; fontul tile-ului se folosește la stilul Implicit.":"The speed at which the gauge is full. The gauges draw their own digits; the tile's font is used by the Default style.","Previzualizare":"Preview","Nu s-a putut salva stilul de afișaj":"Couldn't save the display style","Viteza din joc, prin OutGauge":"In-game speed, over OutGauge","Unitate de viteză":"Speed unit","Setări Euro Truck Simulator 2":"Euro Truck Simulator 2 Settings","Setări BeamNG.drive":"BeamNG.drive Settings","primește viteza prin protocolul OutGauge UDP al jocului și o afișează pe matrice, în km/h sau mph.":"receives the speed over the game's OutGauge UDP protocol and shows it on the matrix, in km/h or mph.","Nu s-a putut salva unitatea de viteză":"Couldn't save the speed unit","Personalizare":"Personalization","Tile-uri, API-uri, fonturi, iconițe, sunete, senzor tactil, limbă, temă și preferințe":"Tiles, API keys, fonts, icons, sounds, touch sensor, language, theme and preferences","Rețeaua Wi-Fi și Access Point, cu parolele lor":"The Wi-Fi network and the Access Point, with their passwords","Numele de utilizator și parola interfeței web":"The web interface's user name and password","Exportați":"Export","Alegeti ce doriti sa exportati":"Choose what to export","Backup-ul contine o valoare invalida":"The backup contains an invalid value","Fisierul de backup nu contine setari":"The backup file contains no settings","Utilizatorul din backup nu este valid":"The user in the backup is not valid","Backup-ul nu a putut fi scris complet":"The backup could not be written completely","Țineți apăsat senzorul pentru a comuta între modul Wi-Fi și Access Point.":"Hold the sensor to switch between Wi-Fi and Access Point mode.","La pornire, când apare ecranul Wi-Fi sau Access Point, începeți apăsarea în primele 3 secunde și mențineți-o 5 secunde pentru resetarea din fabrică. Setările, rețeaua Wi-Fi și contul de acces vor fi șterse.":"At power-up, when the Wi-Fi or Access Point screen appears, start pressing within the first 3 seconds and hold for 5 seconds for a factory reset. The settings, the Wi-Fi network and the login account will be erased.","Înregistrare sau transmisie live din OBS Studio":"Recording or live stream from OBS Studio","Afișează durata înregistrării/transmisiei":"Show recording/stream duration","REC 5:42 în loc de REC":"REC 5:42 instead of REC","Setări OBS Studio":"OBS Studio Settings","se conectează la serverul WebSocket din OBS Studio (Tools → WebSocket Server Settings) și afișează REC sau LIVE, cu durata, cât timp înregistrați sau transmiteți live. Nu trimite ceasului nume de scene, surse sau fișiere.":"connects to the WebSocket server in OBS Studio (Tools → WebSocket Server Settings) and shows REC or LIVE, with the duration, while you record or stream live. It never sends the clock scene, source or file names.","Octoglow":"Octoglow","Ecran":"Screen","Ce afișează matricea acum":"What the matrix is showing right now","Afișaj în timp real":"Live display","Ecranul ceasului e stins":"The clock's display is off","Ceasul nu răspunde":"The clock isn't responding","Firmware-ul ceasului nu are această funcție. Actualizați-l.":"The clock's firmware doesn't support this. Update it.","Matricea LED a ceasului":"The clock's LED matrix","Culori":"Colors","Mod luminos":"Light Mode","Restaurați implicit":"Restore defaults","Accentul și fundalurile revin la culorile implicite":"Accent and backgrounds go back to the default colors","Culorile implicite au fost restaurate":"Default colors restored","Fundal":"Background","Fundal butoane":"Button Background","Culoarea temei":"Theme color","Reveniți la culoarea temei":"Back to the theme color","Categorii":"Categories","Acțiuni automate":"Automatic actions","Clopoțel de sticlă":"Glass Bell","Cutie muzicală":"Music Box","Picătură":"Droplet","Reușită":"Success","Ping moale":"Soft Ping","Auroră":"Aurora","Armonie":"Harmony","Sclipire":"Twinkle","Răsărit":"Sunrise","Arpegii":"Arpeggios","Ciripit":"Birdsong","Clopoței de vânt":"Wind Chimes","Trezire blândă":"Gentle Wake","Cât de tare sună beep-urile":"How loud the beeps are","Viteză tranziție":"Transition Speed","Viteză tranziție tile":"Tile Transition Speed","Cât de repede trece un tile în altul":"How quickly one tile gives way to the next","Alegeți o tranziție în tranziție tile":"Choose a transition in Tile Transition first","Niciun tile nu are o tranziție aleasă, deci nu e nicio viteză de reglat. Alegeți una în Tranziție tile.":"No tile has a transition chosen, so there is no speed to set. Choose one in Tile Transition.","Inversează ora și ziua":"Swap hour and day","Ora în stânga, ziua în dreapta":"Hour on the left, day on the right","Ziua în stânga, ora în dreapta":"Day on the left, hour on the right","Ore : minute : secunde":"Hours : minutes : seconds","Oră și ziua săptămânii":"Hour and Weekday","Setări oră și zi":"Hour and Weekday Settings","Bara zilei":"Day bar","Linie fixă":"Fixed line","Secundele":"Seconds","Poziția barei":"Bar position","Sub zi":"Below the day","Deasupra zilei":"Above the day","Conexiune":"Connection","WiFi":"WiFi","Se încarcă…":"Loading…","AP":"AP","Configurați rețeaua proprie":"Configure your own network","Afișare":"Display","Manager de tile-uri":"Tile Manager","Ora · data · temperatura":"Time · Date · Temperature","Manager de limbi":"Language Manager","Luminozitate":"Brightness","Nivel 4":"Level 4","Periferice":"Peripherals","Buzzer":"Buzzer","Volum și tonuri presetate":"Volume and preset tones","Senzor tactil":"Touch Sensor","Acțiuni tap și dublu tap":"Tap and Double Tap Actions","Despre":"About","Vedeți versiunea și verificați actualizările":"See the version and check for updates","Gestionare generală":"General Management","Hardware, utilizator și backup":"Hardware, user and backup","Dispozitiv":"Device","Informații":"Information","Adresa IP":"IP Address","Timp activ":"Uptime","Utilizator":"User","Cont utilizator":"User Account","Schimbați utilizatorul sau parola":"Change the username or password","Culoare de accent":"Accent Color","Teme":"Themes","Datele de autentificare":"Login Info","Schimbați utilizatorul":"Change Username","Schimbați parola":"Change Password","Parola cu care intrați în interfață":"The password you sign in with","Rămâneți conectat pe acest dispozitiv. Celelalte browsere conectate vor fi deconectate și vor cere datele noi.":"You stay signed in on this device. Other signed-in browsers will be signed out and asked for the new details.","Confirmați-vă identitatea":"Confirm Your Identity","Introduceți utilizatorul și parola actuale ca să continuați.":"Enter your current username and password to continue.","Continuați":"Continue","Confirmați parola":"Confirm Password","Utilizator nou":"New Username","Completați utilizatorul și parola":"Enter the username and password","Utilizator sau parolă incorectă":"Incorrect username or password","Parola trebuie să aibă cel puțin 4 caractere":"The password must be at least 4 characters","Parolele nu coincid":"The passwords do not match","Parola a fost schimbată":"Password changed","Utilizatorul trebuie să aibă între 1 și 32 de caractere":"The username must be 1 to 32 characters","Utilizatorul a fost schimbat":"Username changed","Cont și preferințe":"Account & Preferences","Datele de acces, pornirea și interfața":"Login info, startup and interface","Schimbați datele de autentificare":"Change User Account Login Info","Utilizatorul și parola interfeței":"Username and password for this interface","Interfață":"Interface","La pornire":"On Startup","Cont":"Account","Alimentare":"Power","Alimentare și somn":"Power & Sleep","Opțiuni de alimentare și somn automat":"Power options and automatic sleep","Temă":"Theme","Temă, accent și forma iconițelor":"Theme, accent and icon shape","Se aplică peste toată interfața":"Applied across the whole interface","Forma iconițelor":"Icon Shape","Cadrul din spatele fiecărei iconițe":"The frame behind every icon","Cerc":"Circle","Rotunjit":"Rounded","Dală":"Tile","Personalizați culoarea de accent":"Customize the accent color","Mod întunecat":"Dark Mode","Tema întunecată a interfeței":"Dark theme for the interface","Manager de ajutor":"Help Manager","Ajutor pentru setări și conectare":"Help with settings and connecting","Software":"Software","Versiune":"Version","Actualizări software":"Software Updates","Verificați dacă există o versiune nouă":"Check for a new version","Backup și restaurare":"Backup and Restore","Exportați setările curente":"Export Current Settings","Descărcați un fișier cu setările curente":"Download a file with the current settings","Încărcați un backup":"Upload a Backup","Restaurați setările dintr-un fișier de backup":"Restore settings from a backup file","Resetați la setările din fabrică":"Reset to Factory Settings","Ștergeți toate setările, WiFi și contul de acces":"Erase all settings, WiFi and the access account","Subiecte de ajutor":"Help topics","Octoglow Connect":"Octoglow Connect","Cum trimiteți conținut către ceas":"How to send content to the clock","Conectare prin modul Access Point":"Connecting via Access Point mode","Schimbați limba unui tile/a interfeței":"Change the Language of a Tile / the Interface","Schimbați limba tile-urilor sau a interfeței":"Change the language of the tiles or of the interface","Subiect":"Topic","OK":"OK","Preseturi":"Presets","Personalizat":"Custom","Culoare personalizată":"Custom color","Alegeți orice culoare din paletă":"Pick any color from the palette","Resetați la implicit":"Reset to default","Reveniți la culoarea originală":"Revert to the original color","Parola actuală":"Current password","Parola nouă":"New Password","Anulați":"Cancel","Salvați":"Save","Se caută actualizări...":"Checking for updates...","Sunteți la zi":"You're up to date","Nu s-a putut verifica actualizarea. Încercați din nou.":"Couldn't check for updates. Please try again.","Există o actualizare nouă disponibilă":"A new update is available","0.1 → 0.2":"0.1 → 0.2","Se instalează update-ul...":"Installing the update...","Instalați":"Install","Trageți aici fișierul de backup":"Drop the backup file here","sau apăsați pentru a alege un fișier":"or click to choose a file","Loading backup…":"Loading backup…","Încărcați":"Upload","Reîncărcați pagina":"Reload the page","Se șterg setările…":"Erasing settings…","Confirmați":"Confirm","0 – 16":"0 – 16","Dim automat":"Auto Dim","Reduce luminozitatea noaptea":"Reduce brightness at night","Interval":"Interval","De la / până la":"From / to","Luminozitate noapte":"Night brightness","Setări buzzer":"Buzzer Settings","Beep la schimbarea tile-ului":"Beep when the tile changes","Sunete pentru evenimente":"Sounds for Events","Acțiuni senzor tactil":"Touch Sensor Actions","Acțiuni gesturi":"Gesture Actions","Rețele WiFi":"WiFi Networks","Se caută rețele…":"Scanning for networks…","Conectați-vă la rețea":"Connect to network","Rețea ascunsă":"Hidden Network","Conectați ceasul la o rețea care nu își afișează numele":"Connect the clock to a network that doesn't show its name","Introduceți numele rețelei":"Enter the network name","Parola WiFi":"WiFi Password","Conectați":"Connect","Access Point":"Access Point","Configurare rețea AP":"AP Network Configuration","Nume rețea (SSID)":"Network name (SSID)","Parola (minim 8 caractere; lăsați gol pentru a păstra parola curentă)":"Password (minimum 8 characters; leave blank to keep the current password)","Căutați altceva?":"Looking for something else?","Vedeți adresa IP":"View IP Address","Comutare în modul AP":"Switch to AP mode","Doriți să opriți conexiunea WiFi și să porniți modul Access Point?":"Do you want to stop the WiFi connection and start Access Point mode?","Comutare în modul WiFi":"Switch to WiFi mode","Doriți să opriți modul Access Point și să vă reconectați la rețeaua WiFi salvată anterior?":"Do you want to stop Access Point mode and reconnect to the previously saved WiFi network?","Setări afișare":"Display Settings","Dezactivați iconițele tile-urilor":"Disable Tile Icons","Ascundeți iconițele din stânga tile-urilor":"Hide the icons on the left of the tiles","Setări iconițe":"Icon Settings","Alegeți iconița afișată pentru fiecare tile":"Choose the icon shown for each tile","Tip scroll":"Scroll Type","Modul de scroll al textului pe tile-uri":"The text scroll mode on the tiles","Tranziție tile":"Tile Transition","Efectul de tranziție între tile-uri":"The transition effect between tiles","Fără":"None","Derulare stânga":"Slide Left","Derulare dreapta":"Slide Right","Derulare sus":"Slide Up","Derulare jos":"Slide Down","Transformare":"Morph","Apariție și dispariție":"Fade In and Out","Extindere stânga":"Expand from Left","Extindere dreapta":"Expand from Right","Extindere din centru":"Expand from Center","Tip font":"Font Type","Fontul folosit pentru textul de pe tile-uri":"The font used for the text on the tiles","Marymba":"Marymba","Tiko":"Tiko","Segmente":"Segments","Segmente pline":"Solid Segments","Bold":"Bold","Italic":"Italic","Țopăit":"Bouncy","Noapte":"Night","Cât de puternic luminează matricea":"How bright the matrix glows","Nivelul folosit în interval":"The level used during the interval","Tile-uri circuit":"Circuit Tiles","Tile-uri prioritare":"Priority Tiles","Tonuri buzzer":"Buzzer Tones","Setări display":"Display Settings","Ce să afișeze ceasul":"What the clock should display","Gata":"Done","Redare curentă":"Now Playing","Ce să afișeze pe ceas":"What to display on the clock","Iconiță adaptivă":"Adaptive Icon","Arată o iconiță diferită când sursa e un player video (Chrome, Edge etc.)":"Show a different icon when the source is a video player (Chrome, Edge, etc.)","Redare curentă - iconiță":"Now Playing - Icon","Alegeți o iconiță separată pentru când se detectează Muzică și pentru când se detectează Video. Pe Automat se folosește setarea Iconiță adaptivă.":"Choose a separate icon for when Music is detected and for when Video is detected. On Automatic, the Adaptive Icon setting is used.","Temperatura":"Temperature","Unitate de măsură":"Unit of measurement","Timp afișare":"Display Time","10s":"10s","Ora":"Time","Format afișare":"Display format","Data":"Date","Format personalizat":"Custom Format","Format (Y / M / D / W)":"Format (Y / M / D / W)","= an  (YY sau YYYY)":"= year  (YY or YYYY)","= lună  (MM)":"= month  (MM)","= zi  (DD)":"= day  (DD)","= zi săptămână  (oricâți, ex: W, WWW, WWWW...)":"= weekday  (any count, e.g. W, WWW, WWWW...)","/ . ( ) spațiu":"/ . ( ) space","= separator":"= separator","Exemple: DD/MM/YYYY · DD.MM.YYYY · (WWW) DD.MM · WWWW":"Examples: DD/MM/YYYY · DD.MM.YYYY · (WWW) DD.MM · WWWW","Memento":"Reminder","Mesaj de afișat":"Message to display","Text memento (max 120 caractere)":"Reminder text (max 120 characters)","Desen":"Drawing","Desenați pe grila ceasului (8×32)":"Draw on the clock grid (8×32)","Ștergeți tot":"Clear all","Cronometru":"Stopwatch","Timp scurs":"Elapsed Time","Setări meteo":"Weather Settings","OpenWeatherMap API Key":"OpenWeatherMap API Key","API Key (openweathermap.org)":"API Key (openweathermap.org)","Introduceți mai întâi cheia API - e necesară pentru căutare":"Enter the API key first - it's required for searching","Căutați localitate":"Search Location","Scrieți numele localității":"Type the location name","Unitate temperatură":"Temperature unit","Se salvează datele...":"Saving data...","Presiune":"Pressure","Economizor ecran":"Screen Saver","Animație":"Animation","8s":"8s","Monedă":"Currency","Moneda principală":"Primary currency","EUR":"EUR","USD":"USD","GBP":"GBP","CHF":"CHF","JPY":"JPY","CAD":"CAD","AUD":"AUD","RON":"RON","Activați comparația":"Enable Comparison","Comparați cu o a doua monedă":"Compare with a second currency","Moneda secundară":"Secondary currency","Scroll individual per tile":"Individual scroll per tile","Font individual per tile":"Individual font per tile","Iconița afișată per tile":"Icon displayed per tile","Setări iconițe - meteo":"Icon Settings - Weather","O iconiță pentru fiecare stare meteo":"An icon for each weather condition","Alegeți iconița":"Choose icon","Închideți":"Close","Iconițe individuale per tile":"Individual icons per tile","Tranziții speciale":"Special Transitions","Limba OpenWeatherMap":"OpenWeatherMap Language","English (en)":"English (en)","Limba datei":"Date Language","Limba interfeței web":"Web Interface Language","Căutați limba":"Search language","Octoglow este în afara razei":"Octoglow is out of range","Dispozitivul dumneavoastră este în afara razei sau nu s-a conectat cu succes. Se reconectează…":"Your device is out of range or hasn't connected successfully. Reconnecting…","Se încarcă: setări utilizator":"Loading: User Settings","Se încarcă setările utilizatorului de pe dispozitiv…":"Loading user settings from the device…","Parola":"Password","Nu face nimic":"Do nothing","Eroare la instalare:":"Installation error:","Eroare la descărcarea/instalarea update-ului.":"Error downloading/installing the update.","Nu s-au putut exporta setările":"Couldn't export the settings","Acest fișier nu este un backup Octoglow":"This file is not an Octoglow backup","Fișierul de backup nu conține setări":"The backup file contains no settings","Fișierul nu este JSON valid":"The file is not valid JSON","Nu s-a putut citi fișierul":"Couldn't read the file","Eroare la aplicarea backup-ului":"Error applying the backup","Eroare de conexiune":"Connection error","Eroare la resetare":"Error while resetting","<div class=\"scan-hint\"><span class=\"spin-ring\"></span>Se caută rețele…</div>":"<div class=\"scan-hint\"><span class=\"spin-ring\"></span>Scanning for networks…</div>","<div class=\"scan-hint\">Eroare la scan</div>":"<div class=\"scan-hint\">Scan error</div>","Salvat! Ceasul se reconectează…":"Saved! The clock is reconnecting…","Conectat! IP:":"Connected! IP:","Eroare conexiune":"Connection error","Sunet la pierderea conexiunii WiFi":"Sound when WiFi connection is lost","Sunet la notificare nouă de la PC":"Sound on new notification from PC","Sunet la depășirea limitei de viteză":"Sound when the speed limit is exceeded","Sunet la atingerea senzorului":"Sound when the sensor is touched","Nu s-a putut salva ordinea. Reîncărcați pagina.":"Couldn't save the order. Reload the page.","Nu s-a putut salva ordinea prioritară. Reîncărcați pagina.":"Couldn't save the priority order. Reload the page.","Se încarcă...":"Loading...","Nimic activ":"Nothing active","Nu s-au putut salva setările tile-urilor. Reîncărcați pagina.":"Couldn't save the tile settings. Reload the page.","Eroare:":"Error:","Selectați o localitate și introduceți cheia API":"Select a location and enter the API key","Eroare la salvare":"Error while saving","Introduceți un format":"Enter a format","Caracter invalid — folosiți doar Y, M, D, W, / . ( ) sau spațiu":"Invalid character — use only Y, M, D, W, / . ( ) or space","Y trebuie să fie YY sau YYYY":"Y must be YY or YYYY","Formatul trebuie să conțină cel puțin Y, M, D sau W":"The format must contain at least Y, M, D or W","Comutare la WiFi... Ceasul se reconectează.":"Switching to WiFi... The clock is reconnecting.","Eroare":"Error","Mod AP pornit! Conectați-vă la rețeaua":"AP mode started! Connect to the network","Activ -":"Active -","Eroare la deconectare":"Error while disconnecting","Parola rețea (opțional)":"Network password (optional)","Ceasul emite propria rețea WiFi. Conectați-vă la ea pentru a-l accesa.":"The clock is broadcasting its own WiFi network. Connect to it to access it.","Ceasul este conectat la un router (mod WiFi). Setările de mai jos se aplică data viitoare când porniți modul AP.":"The clock is connected to a router (WiFi mode). The settings below apply the next time you start AP mode.","Introduceți un SSID":"Enter an SSID","Parola trebuie să aibă minim 8 caractere":"The password must be at least 8 characters","din 5 - se încarcă setările utilizatorului…":"of 5 - loading user settings…","Eroare la încărcare (":"Error loading (","Nu s-au putut încărca setările după 5 încercări. Reîncărcați pagina manual.":"Couldn't load the settings after 5 attempts. Reload the page manually.","Nu s-au putut încărca tile-urile. Reîncărcați pagina.":"Couldn't load the tiles. Reload the page.","Comutați în modul AP":"Switch to AP mode","Comutați în modul WiFi":"Switch to WiFi mode","Ajutor AP":"AP Help","Arătați/ascundeți parola":"Show/hide password","Arătați/ascundeți cheia":"Show/hide key","Deconectare":"Log out","Lăsați gol pentru a păstra parola actuală":"Leave blank to keep the current password","Introduceți parola":"Enter password","ex: Octoglow":"e.g. Octoglow","Parola rețea":"Network password","ex: DD.MM.YYYY":"e.g. DD.MM.YYYY","ex: Luați medicamentele!":"e.g. Take your medication!","Lipiți cheia aici":"Paste the key here","ex: Moisei,RO sau Baia Mare,RO":"e.g. Moisei,RO or Baia Mare,RO","ex: Română, Engleză...":"e.g. Romanian, English...","Notificări PC":"PC Notifications","Notificări":"Notifications","Plic":"Envelope","Săgeată sus":"Arrow Up","Săgeată jos":"Arrow Down","Minus":"Minus","Soare":"Sun","Nor":"Cloud","Ploaie":"Rain","Furtună":"Storm","Ninsoare":"Snow","Vânt":"Wind","Lună":"Moon","Semnal":"Signal","Exclamare":"Exclamation","Pauză":"Pause","Blocat":"Locked","Video":"Video","Puternic":"Loud","Discret":"Soft","Bip dublu":"Double Beep","Bip triplu":"Triple Beep","Tile anterior":"Previous Tile","Tile următor":"Next Tile","Porniți/opriți ecranul":"Turn Screen On/Off","Creșteți luminozitatea":"Increase Brightness","Scădeți luminozitatea":"Decrease Brightness","Dezactivați/activați buzzer-ul":"Disable/Enable Buzzer","Reporniți ESP32":"Restart ESP32","Niciunul":"None","Clinchet":"Chime","Clopot":"Bell","Sonerie":"Doorbell","Xilofon":"Xylophone","Glisando de harpă":"Harp Glissando","Sclipici de cristal":"Crystal Sparkle","Val blând":"Gentle Wave","Cântec de leagăn":"Lullaby","Sirenă":"Siren","Claxon":"Horn","Bipuri robot":"Robot Beeps","Fanfară":"Fanfare","Oprire":"Power Down","Pornire":"Power Up","Bătaie de inimă":"Heartbeat","Gong zen":"Zen Gong","Bule":"Bubbles","Fluierat":"Whistle","Alertă puternică":"Loud Alert","Se descarcă update-ul...":"Downloading the update...","Update instalat. Se repornește...":"Update installed. Restarting...","necunoscută":"unknown","Fișier invalid":"Invalid file","Fișierul de backup este gol":"The backup file is empty","Se validează…":"Validating…","(creat pe firmware":"(created on firmware",", curent":", current","Backup valid":"Valid backup","Applying settings…":"Applying settings…","Restarting…":"Restarting…","Setările au fost șterse. Ceasul repornește în modul de configurare (Access Point)…":"The settings have been erased. The clock is restarting in configuration mode (Access Point)…","Nivel":"Level","Volum":"Volume","Nicio rețea găsită":"No network found","<div class=\"scan-hint\">Nicio rețea găsită</div>":"<div class=\"scan-hint\">No network found</div>","Copiat!":"Copied!","Copiați":"Copy","Silențios":"Silent","Atingere":"Tap","Atingere scurtă a senzorului":"A short tap on the sensor","Atingere dublă":"Double Tap","Două atingeri rapide, consecutive":"Two quick, consecutive taps","Schimbare tile":"Tile Change","Conexiune WiFi Pierdută":"WiFi Connection Lost","Notificare nouă":"New Notification","Depășire viteză ETS2":"ETS2 Speed Limit Exceeded","Activați mai întâi în tile manager":"Enable it in Tile Manager first","Senin (zi)":"Clear (day)","Senin (noapte)":"Clear (night)","Innorat":"Cloudy","Vânt / ceață":"Wind / Fog","Iconiță personalizată":"Custom icon","Automat (implicit)":"Automatic (default)","Iconiță:":"Icon:","Niciun text configurat":"No text configured","Rulează -":"Running -","Oprit":"Stopped","Inactiv":"Inactive","Afișează notificări primite de Octoglow Connect":"Shows notifications received from Octoglow Connect","Custom (":"Custom (","Artist + titlu":"Artist + Title","Artist":"Artist","Titlu":"Title","Duminică":"Sunday","Luni":"Monday","Marți":"Tuesday","Miercuri":"Wednesday","Joi":"Thursday","Vineri":"Friday","Sâmbătă":"Saturday","Dum":"Sun","Lun":"Mon","Mar":"Tue","Mie":"Wed","Vin":"Fri","Sam":"Sat","°C Celsius":"°C Celsius","°F Fahrenheit":"°F Fahrenheit","24h (13:45)":"24h (13:45)","12h (1:45)":"12h (1:45)","Trebuie să existe cel puțin un tile pornit":"At least one Tile must be turned on","Muzică":"Music","Muzică în pauză":"Paused music","Cheie configurată, se așteaptă fetch…":"Key configured, waiting for fetch…","Ultima valoare:":"Last value:","Română (ro)":"Romanian (ro)","DD/MM/YYYY":"DD/MM/YYYY","Format prea lung":"Format too long","M trebuie să fie MM":"M must be MM","D trebuie să fie DD":"D must be DD","Română":"Romanian","Mod AP":"AP Mode","Mod AP - 192.168.4.1":"AP Mode - 192.168.4.1","Mod WiFi":"WiFi Mode","Necunoscut":"Unknown","Setări AP salvate!":"AP settings saved!","SSID:":"SSID:","Cont actualizat cu succes":"Account updated successfully","Reîncercare":"Retry","Neconectat":"Not connected","Mod AP -":"AP Mode -","Stare Tile Manager incompletă (items.length=":"Incomplete Tile Manager state (items.length=",", expected=":", expected=","- API OK":"- API OK","(fără cheie API)":"(no API key)","Setări încărcate.":"Settings loaded.","). Se reîncearcă…":"). Retrying…","Dezactivat":"Disabled","Temporizator":"Timer","Sună! Apăsați pentru a opri":"Ringing! Tap to stop","Oprit -":"Stopped -","Opriți alarma":"Stop alarm","Play / Pause":"Play / Pause","Timer":"Timer","Setări timer":"Timer Settings","5 minutes":"5 minutes","10 minutes":"10 minutes","25 minutes":"25 minutes","1 Hour":"1 Hour","Tranziție de la tile circuit la tile prioritar":"Transition from Circuit Tile to Priority Tile","Tranziție de la tile prioritar la tile circuit":"Transition from Priority Tile to Circuit Tile","Eroare la scan":"Scan error","Notificări Windows":"Windows Notifications","Octoglow Connect este o aplicație care face ca dispozitivul dumneavoastră să comunice cu ceasul dumneavoastră Octoglow, trimițând date prin internet către acesta.":"Octoglow Connect is an app that makes your device communicate with your Octoglow clock, sending data to it over the internet.","Puteți descărca Octoglow Connect direct din":"You can download Octoglow Connect directly from","acest repozitoriu":"this repository","Pentru următoarele tile-uri veți avea nevoie de Octoglow Connect:":"For the following tiles you will need Octoglow Connect:","detectează melodia care se redă în acel moment pe dispozitivul dumneavoastră (Spotify, browser, etc.) prin Windows Media Session și o trimite la fiecare câteva secunde.":"detects the track currently playing on your device (Spotify, browser, etc.) via Windows Media Session and sends it every few seconds.","ascultă notificările de tip toast din Windows și le trimite către ceas (cu eliminare automată a diacriticelor și trunchiere la un număr maxim de caractere).":"listens for Windows toast notifications and sends them to the clock (with automatic removal of diacritics and truncation to a maximum number of characters).","dacă jocul rulează, citește telemetria live (viteza curentă) și o transmite către ceas în timp real. Necesită instalarea suplimentară, o singură dată, a unui plugin în joc — vezi Configurarea Integrării Vitezei ETS2.":"if the game is running, it reads live telemetry (current speed) and sends it to the clock in real time. It requires the one-time additional installation of an in-game plugin — see ETS2 Speed Integration Setup.","Modul AP permite ca Octoglow-ul dumneavoastră să își creeze propria rețea Wi-Fi, în cazul în care conexiunea de acasă eșuează sau necesită depanare; în acest mod, unele tile-uri s-ar putea să nu se poată sincroniza cu conexiunea la Internet.":"AP mode lets your Octoglow create its own Wi-Fi network, in case your home connection fails or needs troubleshooting; in this mode, some tiles may not be able to sync with the Internet connection.","Dacă doriți să schimbați limba interfeței sau limba unui anumit tile, puteți face asta din managerul de limbi. Cele mai des suportate limbi sunt româna și engleza, dar unele tile-uri pot suporta și alte limbi.":"If you want to change the language of the interface or the language of a particular tile, you can do this from the language manager. The most commonly supported languages are Romanian and English, but some tiles may support other languages too.","Această acțiune șterge definitiv toate setările, rețeaua WiFi salvată și contul de acces, apoi repornește ceasul în modul de configurare inițială (Access Point). Acțiunea nu poate fi anulată. Doriți să continuați?":"This action permanently deletes all settings, the saved WiFi network and the access account, then restarts the clock into initial setup mode (Access Point). This action cannot be undone. Do you want to continue?","Sunet redat când countdown-ul ajunge la 0":"Sound played when the countdown reaches 0","Opriți countdown-ul pentru a schimba durata":"Stop the countdown to change the duration","Ore":"Hours","Minute":"Minutes","Secunde (între 1 și 3600)":"Seconds (1 to 3600)","Secunde":"Seconds","Implicit":"Default","Meteo":"Weather","Bine ați venit,":"Welcome,","Setări redare curentă":"Now Playing Settings","Ajutor redare curentă":"Now Playing Help","Ajutor meteo":"Weather Help","Setări temperatură":"Temperature Settings","Setări oră":"Time Settings","Setări dată":"Date Settings","Ajutor dată":"Date Help","Setări memento":"Reminder Settings","Setări desen":"Drawing Settings","Setări presiune":"Pressure Settings","Setări economizor ecran":"Screen Saver Settings","Setări monedă":"Currency Settings","Nicio localitate găsită":"No location found","Desen personalizat 8×32":"Custom drawing 8×32","Monitor hardware":"Hardware Monitor","CPU, memorie și spațiu de stocare":"CPU, memory and storage space","Memorie RAM":"RAM Memory","Memorie PSRAM":"PSRAM Memory","Stocare (Flash)":"Storage (Flash)","Sistem":"System","Cip":"Chip","Frecvență CPU":"CPU Frequency","Nuclee":"Cores","Memorie flash":"Flash Memory","Detalii memorie":"Memory Details","RAM liber":"Free RAM","Cel mai mare bloc alocabil":"Largest allocatable block","Minim liber atins":"Lowest free reached","Spațiu firmware liber":"Free firmware space","Setați limba interfeței, a datei și a vremii":"Set the interface, date and weather language","Setări de limbă":"Language Settings","Stare hardware":"Hardware Status","Notă muzicală":"Musical Note","Automat":"Automatic","Setări contor":"Counter Settings","Link canal":"Channel link","Cheie API":"API key","Fără date":"No data","Cheie salvată - lăsați gol pentru a o păstra":"Key saved - leave blank to keep it","Contor":"Counter","Doar numărul":"Number only","Nume și număr":"Name and number","Acces interfață web":"Web Interface Access","Ce afișează tile-ul":"What the tile shows","Doar temperatura":"Temperature only","Doar umiditatea":"Humidity only","Doar starea vremii":"Conditions only","Temperatură și umiditate":"Temperature and humidity","Temperatură și starea vremii":"Temperature and conditions","Umiditate și starea vremii":"Humidity and conditions","Temperatură, umiditate și starea vremii":"Temperature, humidity and conditions","Sunet la deschiderea interfeței web dintr-un browser":"Sound when the web interface is opened from a browser","Viteză scroll":"Scroll Speed","Cât de repede se derulează textul":"How fast the text scrolls","Viteza contează doar la tile-urile al căror text nu încape pe ecran și se derulează.":"Speed only matters for tiles whose text doesn't fit the screen and scrolls.","Viteză pentru toate tile-urile":"Speed for all tiles","Viteză globală":"Global speed","Milisecunde între pași — mai puțin înseamnă mai rapid":"Milliseconds between steps — lower is faster","Viteză individuală per tile":"Individual speed per tile","Zero în față":"Leading zero","Afișează 02:30 în loc de 2:30":"Show 02:30 instead of 2:30","Ora și data":"Time & Date","Preluați ora de pe rețea":"Get Time From Network","Ceasul își ia singur ora și data prin internet":"The clock gets the time and date over the internet by itself","Ora se pierde la fiecare repornire și trebuie introdusă mai jos":"The time is lost at every restart and has to be entered below","Setați ora manual":"Set The Time Manually","Ora ceasului:":"Clock time:","De pe dispozitiv":"From this device","Aplicați":"Apply","Completați data și ora":"Fill in both the date and the time","Ora a fost setată!":"Time set!","Mod de pornire implicit":"Default Start Mode","Ce pornește ceasul când ia curent":"What the clock starts in when it gets power","Nu s-au putut încărca setările după 5 încercări:":"Couldn't load the settings after 5 attempts:","Reîncărcați pagina manual.":"Reload the page manually.","Nu există conexiune WiFi de pierdut în modul Access Point":"There is no WiFi connection to lose in Access Point mode","Necesită o conexiune la internet pentru a verifica actualizările":"Needs an internet connection to check for updates","Acest tile are nevoie de o conexiune la internet":"This tile needs an internet connection","Editați":"Edit","Adăugați un tile":"Add a Tile","Toate tile-urile sunt adăugate":"All tiles have been added","Adăugați în tile-uri circuit":"Add to Circuit Tiles","Adăugați în tile-uri prioritare":"Add to Priority Tiles","Alegeți ce doriți să adăugați în listă.":"Choose what to add to the list.","Toate tile-urile sunt deja adăugate.":"Every tile has already been added.","Ștergeți din listă":"Remove from list","Nu s-a putut salva lista de tile-uri. Reîncărcați pagina.":"Could not save the tile list. Reload the page.","Ceasul, în formatul ales":"The clock, in the format you chose","Data curentă":"Today's date","Temperatura din senzorul intern":"Temperature from the internal sensor","Piesa redată pe calculator":"What is playing on your computer","Vremea din localitatea aleasă":"Weather for the location you picked","Un text scris de dumneavoastră":"A text you write yourself","Desenul dumneavoastră pe matrice":"Your own drawing on the matrix","Presiunea atmosferică":"Atmospheric pressure","Animații când ceasul stă":"Animations while the clock idles","Cursul valutar ales":"The exchange rate you picked","Numărul de abonați":"Your subscriber count","Mesajele trimise de Octoglow Connect":"Messages sent by Octoglow Connect","Afișează o alertă când interfața este accesată":"Shows an alert when the interface is accessed","Viteza din joc, pe matrice":"In-game speed, on the matrix","Timpul măsurat, în timp real":"Elapsed time, live","Piesa redată, peste restul tile-urilor":"What is playing, over the other tiles","Temporizator cu alarmă sau Pomodoro":"A timer with an alarm, or Pomodoro","Ștergeți din listă?":"Remove from the list?","Tile-ul va fi scos din listă și oprit. Îl puteți adăuga oricând înapoi.":"The tile will be taken out of the list and turned off. You can add it back at any time.","Ștergeți":"Remove","Afișați conținutul indisponibil":"Show Unavailable Content","Arată estompat ce nu se poate folosi acum":"Shows what cannot be used right now, dimmed","Nu s-a putut salva setarea. Reîncărcați pagina.":"Could not save the setting. Reload the page.","Evidențiați tile-ul activ":"Highlight the Active Tile","Colorează în listă tile-ul aflat pe matrice":"Tints the tile that is on the matrix right now","Credentiale incorecte":"Incorrect credentials","Neautentificat":"Not signed in","Parola actuala incorecta":"The current password is incorrect","Username invalid":"Invalid username","Parola noua trebuie sa aiba cel putin 4 caractere":"The new password must be at least 4 characters","Lipseste corpul cererii":"The request body is missing","JSON invalid":"Invalid JSON","Nicio retea WiFi salvata":"No WiFi network saved","Opriti mai intai preluarea orei de pe retea":"Turn off network time first","Data sau ora invalida":"Invalid date or time","Lipseste SSID":"SSID is missing","SSID-ul nu poate fi gol":"The SSID cannot be empty","SSID prea lung (max 32 caractere)":"SSID too long (32 characters max)","Parola trebuie sa aiba minim 8 caractere (sau lasata goala)":"The password must be at least 8 characters (or left empty)","Cheie API invalida":"Invalid API key","5 minute":"5 minutes","10 minute":"10 minutes","25 minute":"25 minutes","1 oră":"1 Hour","Se încarcă backup-ul…":"Loading backup…","Se aplică setările…":"Applying settings…","Se repornește…":"Restarting…","Fluiditate afișaj":"Display Smoothness","Resetați":"Reset","Bucle pe secundă":"Loops per second","Cât de des se redesenează matricea":"How often the matrix is redrawn","Cea mai lungă pauză":"Longest pause","În ultima secundă":"In the last second","Record de la resetare":"Record since reset","Cea mai lungă pauză înregistrată":"The longest pause recorded","Cea mai lentă cerere":"Slowest request","Trimiterea interfeței":"Serving the interface","Cât ține matricea ocupată o încărcare de pagină":"How long a page load keeps the matrix busy","Nicio cerere încă":"No request yet","Nu s-a putut reseta. Reîncărcați pagina.":"Could not reset. Reload the page.","Alarmă":"Alarm","Alarme":"Alarms","Alarma":"Alarm","Până la trei alarme, pe zilele alese":"Up to three alarms, on the days you pick","Setări alarmă":"Alarm Settings","Alarmă în":"Alarm in","Nicio alarmă activă":"No alarm set","Alarmă în mai puțin de un minut":"Alarm in under a minute","minut":"minute","minute":"minutes","de minute":"minutes","oră":"hour","ore":"hours","de ore":"hours","zi":"day","zile":"days","de zile":"days","Nicio zi":"No day","Zilnic":"Every day","Luni - vineri":"Monday - Friday","Weekend":"Weekend","Lu":"Mo","Ma":"Tu","Mi":"We","Jo":"Th","Vi":"Fr","Sâ":"Sa","Du":"Su","Când sună alarma":"When the alarm goes off","Zile":"Days","Ton":"Tone","Sunetul alarmei":"The sound it makes","Ascultați tonul":"Hear the tone","Clasic":"Classic","Carillon":"Carillon","Dimineață":"Morning","Radar":"Radar","Insistent":"Insistent","Melodie":"Melody","Nu s-a putut salva alarma. Reîncărcați pagina.":"Could not save the alarm. Reload the page.","Nu s-a putut opri alarma. Reîncărcați pagina.":"Could not stop the alarm. Reload the page.","Adăugați o alarmă":"Add an alarm","Toate cele 3 alarme sunt adăugate":"All 3 alarms are added","Ștergeți alarma":"Delete the alarm","Excelent":"Excellent","Bun":"Good","Slab":"Weak","Foarte slab":"Very weak","Viteză maximă":"Top speed","Canal":"Channel","Router":"Router","MAC-ul rețelei":"Network MAC","Stare":"Status","Detaliile nu au putut fi citite":"The details could not be read","Deconectați":"Disconnect","Opțiuni de alimentare":"Power Options","Opriți, reporniți sau treceți în somn":"Power off, restart or sleep","Opriți":"Power off","Se oprește tot. Țineți apăsat senzorul tactil pentru a porni ceasul înapoi.":"Everything shuts down. Hold the touch sensor to switch the clock back on.","Reporniți":"Restart","Ceasul repornește singur în câteva secunde.":"The clock comes back on its own in a few seconds.","Somn":"Sleep","Ecranul se stinge. Se trezește la atingere sau la o notificare.":"The display goes dark. A touch or a notification brings it back.","Se oprește…":"Shutting down…","Se stinge ecranul…":"Turning the display off…","Ceasul s-a oprit. Țineți apăsat senzorul tactil pentru a-l porni.":"The clock is off. Hold the touch sensor to switch it on.","Ceasul repornește. Reîncărcați pagina în câteva secunde.":"The clock is restarting. Reload the page in a few seconds.","Ecranul a fost stins":"The display is off","Senzorul tactil nu poate porni ceasul inapoi":"The touch sensor cannot switch the clock back on","Actiune necunoscuta":"Unknown action","Somn automat":"Automatic Sleep","Stinge ecranul după o perioadă fără activitate":"Turns the display off after a spell of inactivity","Stinge după":"Sleep after","Timpul fără activitate":"Time without activity","O notificare de la Octoglow Connect, o piesă redată sau pierderea conexiunii contează ca activitate și trezesc ecranul. La fel și senzorul tactil.":"A notification from Octoglow Connect, a track playing or a dropped connection all count as activity and wake the display. So does the touch sensor.","Minimul este un minut":"One minute is the minimum","Maximul este 24 de ore":"24 hours is the maximum","Nu s-au putut salva setările de somn. Reîncărcați pagina.":"Could not save the sleep settings. Reload the page."};
+    var I18N_TR = {"Vizualizator în locul iconiței":"Visualizer instead of icon","Stil vizualizator":"Visualizer style","Bare":"Bars","Oglindă":"Mirror","Puncte":"Dots","Litere Mako cu trase verticale duble și aspect mai dens.":"Mako letters with doubled vertical strokes and a denser look.","Mod":"Mode","Muncă":"Work","Pauză":"Break","Pauză lungă":"Long break","Muncă, pauză, muncă... iar după ultima rundă o pauză lungă. Fiecare parte pornește singură, cu sunetul ei (Sunete pentru evenimente).":"Work, break, work... and after the last round a long break. Each part starts by itself, with its own sound (Sounds for Events).","Muncă (minute, 1-120)":"Work (minutes, 1-120)","Pauză (minute, 1-60)":"Break (minutes, 1-60)","Pauză lungă (minute, 1-60)":"Long break (minutes, 1-60)","Runde până la pauza lungă (2-8)":"Rounds before the long break (2-8)","Reporniți ciclul":"Restart the cycle","Pomodoro: pauză":"Pomodoro: break","Pomodoro: muncă":"Pomodoro: work","Sunet când se termină o rundă de muncă":"Sound when a round of work ends","Sunet când se termină o pauză":"Sound when a break ends","Numărătoare inversă":"Countdown","Setări numărătoare inversă":"Countdown Settings","Zilele rămase până la un eveniment al dumneavoastră":"The days left to an event of yours","Evenimente (cel mult 5)":"Events (up to 5)","Ceasul arată cel mai apropiat, de ex. „Crăciun 89z”, iar în ziua lui „Crăciun azi”.":"The clock shows the nearest, e.g. “Christmas 89d”, and on the day “Christmas today”.","Adăugați eveniment":"Add event","Nume, ex: Crăciun":"Name, e.g. Christmas","Se repetă în fiecare an":"Comes back every year","Anual":"Yearly","Ștergeți":"Delete","Niciun eveniment în viitor":"No upcoming event","Nu s-au putut salva evenimentele":"Couldn't save the events","Data invalida":"Invalid date","Nume în rețea":"Network name","Ceasul răspunde și la acest nume, nu doar la adresa IP. Dacă aveți mai multe ceasuri, dați-le nume diferite.":"The clock answers to this name as well as to its IP address. If you have several clocks, give them different names.","Nume (litere mici, cifre și cratimă, cel mult 32)":"Name (lowercase letters, digits and hyphens, up to 32)","Folosiți litere mici, cifre și cratimă (nu la început sau la sfârșit), cel mult 32":"Use lowercase letters, digits and hyphens (not at the start or end), up to 32","Numele poate avea litere mici, cifre si cratima (nu la capete), cel mult 32":"The name can have lowercase letters, digits and hyphens (not at the ends), up to 32","Numele nu a putut fi salvat":"The name could not be saved","Ceasul se numește acum ":"The clock is now called ","Logările sunt blocate până la repornirea ceasului":"Signing in is blocked until the clock restarts","Fontul clasic al ceasului: litere de 5 coloane, cu litere mici.":"The clock's classic font: 5-column letters, with lowercase.","Îngust: 3 coloane și doar majuscule, ca să încapă mai mult text.":"Narrow: 3 columns and capitals only, so more text fits.","4 coloane, cu forme rotunjite și litere mici adevărate.":"4 columns, rounded, with real lowercase.","Ca un afișaj cu șapte segmente, cu goluri între segmente.":"Like a seven-segment display, with gaps between the segments.","Tot șapte segmente, cu colțurile aprinse, ca liniile să se unească.":"Seven segments too, with the corners lit so the strokes join up.","Gros: verticale de 2 coloane, doar majuscule.":"Heavy: two-column uprights, capitals only.","Mako înclinat spre dreapta.":"Mako leaning to the right.","Majusculele Mako sar în sus și în jos, pe toate cele 8 rânduri.":"Mako's capitals hopping up and down, over all 8 rows.","Text de probă":"Sample text","Scrieți un text":"Type some text","Folosiți":"Use","Stil afișaj":"Display style","Cadran":"Dial","Bară":"Bar","Capătul scalei (km/h)":"End of the scale (km/h)","Viteza la care gauge-ul se umple. Cifrele gauge-urilor au fonturile lor; fontul tile-ului se folosește la stilul Implicit.":"The speed at which the gauge is full. The gauges draw their own digits; the tile's font is used by the Default style.","Previzualizare":"Preview","Nu s-a putut salva stilul de afișaj":"Couldn't save the display style","Viteza din joc, prin OutGauge":"In-game speed, over OutGauge","Unitate de viteză":"Speed unit","Setări Euro Truck Simulator 2":"Euro Truck Simulator 2 Settings","Setări BeamNG.drive":"BeamNG.drive Settings","primește viteza prin protocolul OutGauge UDP al jocului și o afișează pe matrice, în km/h sau mph.":"receives the speed over the game's OutGauge UDP protocol and shows it on the matrix, in km/h or mph.","Nu s-a putut salva unitatea de viteză":"Couldn't save the speed unit","Personalizare":"Personalization","Tile-uri, API-uri, fonturi, iconițe, sunete, senzor tactil, limbă, temă și preferințe":"Tiles, API keys, fonts, icons, sounds, touch sensor, language, theme and preferences","Rețeaua Wi-Fi și Access Point, cu parolele lor":"The Wi-Fi network and the Access Point, with their passwords","Numele de utilizator și parola interfeței web":"The web interface's user name and password","Exportați":"Export","Alegeti ce doriti sa exportati":"Choose what to export","Backup-ul contine o valoare invalida":"The backup contains an invalid value","Fisierul de backup nu contine setari":"The backup file contains no settings","Utilizatorul din backup nu este valid":"The user in the backup is not valid","Backup-ul nu a putut fi scris complet":"The backup could not be written completely","Țineți apăsat senzorul pentru a comuta între modul Wi-Fi și Access Point.":"Hold the sensor to switch between Wi-Fi and Access Point mode.","La pornire, când apare ecranul Wi-Fi sau Access Point, începeți apăsarea în primele 3 secunde și mențineți-o 5 secunde pentru resetarea din fabrică. Setările, rețeaua Wi-Fi și contul de acces vor fi șterse.":"At power-up, when the Wi-Fi or Access Point screen appears, start pressing within the first 3 seconds and hold for 5 seconds for a factory reset. The settings, the Wi-Fi network and the login account will be erased.","Înregistrare sau transmisie live din OBS Studio":"Recording or live stream from OBS Studio","Afișează durata înregistrării/transmisiei":"Show recording/stream duration","REC 5:42 în loc de REC":"REC 5:42 instead of REC","Setări OBS Studio":"OBS Studio Settings","se conectează la serverul WebSocket din OBS Studio (Tools → WebSocket Server Settings) și afișează REC sau LIVE, cu durata, cât timp înregistrați sau transmiteți live. Nu trimite ceasului nume de scene, surse sau fișiere.":"connects to the WebSocket server in OBS Studio (Tools → WebSocket Server Settings) and shows REC or LIVE, with the duration, while you record or stream live. It never sends the clock scene, source or file names.","Octoglow":"Octoglow","Ecran":"Screen","Ce afișează matricea acum":"What the matrix is showing right now","Afișaj în timp real":"Live display","Ecranul ceasului e stins":"The clock's display is off","Ceasul nu răspunde":"The clock isn't responding","Firmware-ul ceasului nu are această funcție. Actualizați-l.":"The clock's firmware doesn't support this. Update it.","Matricea LED a ceasului":"The clock's LED matrix","Culori":"Colors","Mod luminos":"Light Mode","Restaurați implicit":"Restore defaults","Accentul și fundalurile revin la culorile implicite":"Accent and backgrounds go back to the default colors","Culorile implicite au fost restaurate":"Default colors restored","Fundal":"Background","Fundal butoane":"Button Background","Culoarea temei":"Theme color","Reveniți la culoarea temei":"Back to the theme color","Categorii":"Categories","Acțiuni automate":"Automatic actions","Clopoțel de sticlă":"Glass Bell","Cutie muzicală":"Music Box","Picătură":"Droplet","Reușită":"Success","Ping moale":"Soft Ping","Auroră":"Aurora","Armonie":"Harmony","Sclipire":"Twinkle","Răsărit":"Sunrise","Arpegii":"Arpeggios","Ciripit":"Birdsong","Clopoței de vânt":"Wind Chimes","Trezire blândă":"Gentle Wake","Cât de tare sună beep-urile":"How loud the beeps are","Viteză tranziție":"Transition Speed","Viteză tranziție tile":"Tile Transition Speed","Cât de repede trece un tile în altul":"How quickly one tile gives way to the next","Alegeți o tranziție în tranziție tile":"Choose a transition in Tile Transition first","Niciun tile nu are o tranziție aleasă, deci nu e nicio viteză de reglat. Alegeți una în Tranziție tile.":"No tile has a transition chosen, so there is no speed to set. Choose one in Tile Transition.","Inversează ora și ziua":"Swap hour and day","Ora în stânga, ziua în dreapta":"Hour on the left, day on the right","Ziua în stânga, ora în dreapta":"Day on the left, hour on the right","Ore : minute : secunde":"Hours : minutes : seconds","Oră și ziua săptămânii":"Hour and Weekday","Setări oră și zi":"Hour and Weekday Settings","Bara zilei":"Day bar","Linie fixă":"Fixed line","Secundele":"Seconds","Poziția barei":"Bar position","Sub zi":"Below the day","Deasupra zilei":"Above the day","Conexiune":"Connection","WiFi":"WiFi","Se încarcă…":"Loading…","AP":"AP","Configurați rețeaua proprie":"Configure your own network","Afișare":"Display","Manager de tile-uri":"Tile Manager","Ora · data · temperatura":"Time · Date · Temperature","Manager de limbi":"Language Manager","Luminozitate":"Brightness","Nivel 4":"Level 4","Periferice":"Peripherals","Buzzer":"Buzzer","Volum și tonuri presetate":"Volume and preset tones","Senzor tactil":"Touch Sensor","Acțiuni tap și dublu tap":"Tap and Double Tap Actions","Despre":"About","Vedeți versiunea și verificați actualizările":"See the version and check for updates","Gestionare generală":"General Management","Hardware, utilizator și backup":"Hardware, user and backup","Dispozitiv":"Device","Informații":"Information","Adresa IP":"IP Address","Timp activ":"Uptime","Utilizator":"User","Cont utilizator":"User Account","Schimbați utilizatorul sau parola":"Change the username or password","Culoare de accent":"Accent Color","Teme":"Themes","Datele de autentificare":"Login Info","Schimbați utilizatorul":"Change Username","Schimbați parola":"Change Password","Parola cu care intrați în interfață":"The password you sign in with","Rămâneți conectat pe acest dispozitiv. Celelalte browsere conectate vor fi deconectate și vor cere datele noi.":"You stay signed in on this device. Other signed-in browsers will be signed out and asked for the new details.","Confirmați-vă identitatea":"Confirm Your Identity","Introduceți utilizatorul și parola actuale ca să continuați.":"Enter your current username and password to continue.","Continuați":"Continue","Confirmați parola":"Confirm Password","Utilizator nou":"New Username","Completați utilizatorul și parola":"Enter the username and password","Utilizator sau parolă incorectă":"Incorrect username or password","Parola trebuie să aibă cel puțin 4 caractere":"The password must be at least 4 characters","Parolele nu coincid":"The passwords do not match","Parola a fost schimbată":"Password changed","Utilizatorul trebuie să aibă între 1 și 32 de caractere":"The username must be 1 to 32 characters","Utilizatorul a fost schimbat":"Username changed","Cont și preferințe":"Account & Preferences","Datele de acces, pornirea și interfața":"Login info, startup and interface","Schimbați datele de autentificare":"Change User Account Login Info","Utilizatorul și parola interfeței":"Username and password for this interface","Interfață":"Interface","La pornire":"On Startup","Cont":"Account","Alimentare":"Power","Alimentare și somn":"Power & Sleep","Opțiuni de alimentare și somn automat":"Power options and automatic sleep","Temă":"Theme","Temă, accent și forma iconițelor":"Theme, accent and icon shape","Se aplică peste toată interfața":"Applied across the whole interface","Forma iconițelor":"Icon Shape","Cadrul din spatele fiecărei iconițe":"The frame behind every icon","Cerc":"Circle","Rotunjit":"Rounded","Dală":"Tile","Personalizați culoarea de accent":"Customize the accent color","Mod întunecat":"Dark Mode","Tema întunecată a interfeței":"Dark theme for the interface","Manager de ajutor":"Help Manager","Ajutor pentru setări și conectare":"Help with settings and connecting","Software":"Software","Versiune":"Version","Actualizări software":"Software Updates","Verificați dacă există o versiune nouă":"Check for a new version","Backup și restaurare":"Backup and Restore","Exportați setările curente":"Export Current Settings","Descărcați un fișier cu setările curente":"Download a file with the current settings","Încărcați un backup":"Upload a Backup","Restaurați setările dintr-un fișier de backup":"Restore settings from a backup file","Resetați la setările din fabrică":"Reset to Factory Settings","Ștergeți toate setările, WiFi și contul de acces":"Erase all settings, WiFi and the access account","Subiecte de ajutor":"Help topics","Octoglow Connect":"Octoglow Connect","Cum trimiteți conținut către ceas":"How to send content to the clock","Conectare prin modul Access Point":"Connecting via Access Point mode","Schimbați limba unui tile/a interfeței":"Change the Language of a Tile / the Interface","Schimbați limba tile-urilor sau a interfeței":"Change the language of the tiles or of the interface","Subiect":"Topic","OK":"OK","Preseturi":"Presets","Personalizat":"Custom","Culoare personalizată":"Custom color","Alegeți orice culoare din paletă":"Pick any color from the palette","Resetați la implicit":"Reset to default","Reveniți la culoarea originală":"Revert to the original color","Parola actuală":"Current password","Parola nouă":"New Password","Anulați":"Cancel","Salvați":"Save","Se caută actualizări...":"Checking for updates...","Sunteți la zi":"You're up to date","Nu s-a putut verifica actualizarea. Încercați din nou.":"Couldn't check for updates. Please try again.","Există o actualizare nouă disponibilă":"A new update is available","0.1 → 0.2":"0.1 → 0.2","Se instalează update-ul...":"Installing the update...","Instalați":"Install","Trageți aici fișierul de backup":"Drop the backup file here","sau apăsați pentru a alege un fișier":"or click to choose a file","Loading backup…":"Loading backup…","Încărcați":"Upload","Reîncărcați pagina":"Reload the page","Se șterg setările…":"Erasing settings…","Confirmați":"Confirm","0 – 16":"0 – 16","Dim automat":"Auto Dim","Reduce luminozitatea noaptea":"Reduce brightness at night","Interval":"Interval","De la / până la":"From / to","Luminozitate noapte":"Night brightness","Setări buzzer":"Buzzer Settings","Beep la schimbarea tile-ului":"Beep when the tile changes","Sunete pentru evenimente":"Sounds for Events","Acțiuni senzor tactil":"Touch Sensor Actions","Acțiuni gesturi":"Gesture Actions","Rețele WiFi":"WiFi Networks","Se caută rețele…":"Scanning for networks…","Conectați-vă la rețea":"Connect to network","Rețea ascunsă":"Hidden Network","Conectați ceasul la o rețea care nu își afișează numele":"Connect the clock to a network that doesn't show its name","Introduceți numele rețelei":"Enter the network name","Parola WiFi":"WiFi Password","Conectați":"Connect","Access Point":"Access Point","Configurare rețea AP":"AP Network Configuration","Nume rețea (SSID)":"Network name (SSID)","Parola (minim 8 caractere; lăsați gol pentru a păstra parola curentă)":"Password (minimum 8 characters; leave blank to keep the current password)","Căutați altceva?":"Looking for something else?","Vedeți adresa IP":"View IP Address","Comutare în modul AP":"Switch to AP mode","Doriți să opriți conexiunea WiFi și să porniți modul Access Point?":"Do you want to stop the WiFi connection and start Access Point mode?","Comutare în modul WiFi":"Switch to WiFi mode","Doriți să opriți modul Access Point și să vă reconectați la rețeaua WiFi salvată anterior?":"Do you want to stop Access Point mode and reconnect to the previously saved WiFi network?","Setări afișare":"Display Settings","Dezactivați iconițele tile-urilor":"Disable Tile Icons","Ascundeți iconițele din stânga tile-urilor":"Hide the icons on the left of the tiles","Setări iconițe":"Icon Settings","Alegeți iconița afișată pentru fiecare tile":"Choose the icon shown for each tile","Tip scroll":"Scroll Type","Modul de scroll al textului pe tile-uri":"The text scroll mode on the tiles","Tranziție tile":"Tile Transition","Efectul de tranziție între tile-uri":"The transition effect between tiles","Fără":"None","Derulare stânga":"Slide Left","Derulare dreapta":"Slide Right","Derulare sus":"Slide Up","Derulare jos":"Slide Down","Transformare":"Morph","Apariție și dispariție":"Fade In and Out","Extindere stânga":"Expand from Left","Extindere dreapta":"Expand from Right","Extindere din centru":"Expand from Center","Tip font":"Font Type","Fontul folosit pentru textul de pe tile-uri":"The font used for the text on the tiles","Marymba":"Marymba","Tiko":"Tiko","Segmente":"Segments","Segmente pline":"Solid Segments","Bold":"Bold","Italic":"Italic","Țopăit":"Bouncy","Noapte":"Night","Cât de puternic luminează matricea":"How bright the matrix glows","Nivelul folosit în interval":"The level used during the interval","Tile-uri circuit":"Circuit Tiles","Tile-uri prioritare":"Priority Tiles","Tonuri buzzer":"Buzzer Tones","Setări display":"Display Settings","Ce să afișeze ceasul":"What the clock should display","Gata":"Done","Redare curentă":"Now Playing","Ce să afișeze pe ceas":"What to display on the clock","Iconiță adaptivă":"Adaptive Icon","Arată o iconiță diferită când sursa e un player video (Chrome, Edge etc.)":"Show a different icon when the source is a video player (Chrome, Edge, etc.)","Redare curentă - iconiță":"Now Playing - Icon","Alegeți o iconiță separată pentru când se detectează Muzică și pentru când se detectează Video. Pe Automat se folosește setarea Iconiță adaptivă.":"Choose a separate icon for when Music is detected and for when Video is detected. On Automatic, the Adaptive Icon setting is used.","Temperatura":"Temperature","Unitate de măsură":"Unit of measurement","Timp afișare":"Display Time","10s":"10s","Ora":"Time","Format afișare":"Display format","Data":"Date","Format personalizat":"Custom Format","Format (Y / M / D / W)":"Format (Y / M / D / W)","= an  (YY sau YYYY)":"= year  (YY or YYYY)","= lună  (MM)":"= month  (MM)","= zi  (DD)":"= day  (DD)","= zi săptămână  (oricâți, ex: W, WWW, WWWW...)":"= weekday  (any count, e.g. W, WWW, WWWW...)","/ . ( ) spațiu":"/ . ( ) space","= separator":"= separator","Exemple: DD/MM/YYYY · DD.MM.YYYY · (WWW) DD.MM · WWWW":"Examples: DD/MM/YYYY · DD.MM.YYYY · (WWW) DD.MM · WWWW","Memento":"Reminder","Mesaj de afișat":"Message to display","Text memento (max 120 caractere)":"Reminder text (max 120 characters)","Desen":"Drawing","Desenați pe grila ceasului (8×32)":"Draw on the clock grid (8×32)","Ștergeți tot":"Clear all","Cronometru":"Stopwatch","Timp scurs":"Elapsed Time","Setări meteo":"Weather Settings","OpenWeatherMap API Key":"OpenWeatherMap API Key","API Key (openweathermap.org)":"API Key (openweathermap.org)","Introduceți mai întâi cheia API - e necesară pentru căutare":"Enter the API key first - it's required for searching","Căutați localitate":"Search Location","Scrieți numele localității":"Type the location name","Unitate temperatură":"Temperature unit","Se salvează datele...":"Saving data...","Presiune":"Pressure","Economizor ecran":"Screen Saver","Animație":"Animation","8s":"8s","Monedă":"Currency","Moneda principală":"Primary currency","EUR":"EUR","USD":"USD","GBP":"GBP","CHF":"CHF","JPY":"JPY","CAD":"CAD","AUD":"AUD","RON":"RON","Activați comparația":"Enable Comparison","Comparați cu o a doua monedă":"Compare with a second currency","Moneda secundară":"Secondary currency","Scroll individual per tile":"Individual scroll per tile","Font individual per tile":"Individual font per tile","Iconița afișată per tile":"Icon displayed per tile","Setări iconițe - meteo":"Icon Settings - Weather","O iconiță pentru fiecare stare meteo":"An icon for each weather condition","Alegeți iconița":"Choose icon","Închideți":"Close","Iconițe individuale per tile":"Individual icons per tile","Tranziții speciale":"Special Transitions","Limba OpenWeatherMap":"OpenWeatherMap Language","English (en)":"English (en)","Limba datei":"Date Language","Limba interfeței web":"Web Interface Language","Căutați limba":"Search language","Octoglow este în afara razei":"Octoglow is out of range","Dispozitivul dumneavoastră este în afara razei sau nu s-a conectat cu succes. Se reconectează…":"Your device is out of range or hasn't connected successfully. Reconnecting…","Se încarcă: setări utilizator":"Loading: User Settings","Se încarcă setările utilizatorului de pe dispozitiv…":"Loading user settings from the device…","Parola":"Password","Nu face nimic":"Do nothing","Eroare la instalare:":"Installation error:","Eroare la descărcarea/instalarea update-ului.":"Error downloading/installing the update.","Nu s-au putut exporta setările":"Couldn't export the settings","Acest fișier nu este un backup Octoglow":"This file is not an Octoglow backup","Fișierul de backup nu conține setări":"The backup file contains no settings","Fișierul nu este JSON valid":"The file is not valid JSON","Nu s-a putut citi fișierul":"Couldn't read the file","Eroare la aplicarea backup-ului":"Error applying the backup","Eroare de conexiune":"Connection error","Eroare la resetare":"Error while resetting","<div class=\"scan-hint\"><span class=\"spin-ring\"></span>Se caută rețele…</div>":"<div class=\"scan-hint\"><span class=\"spin-ring\"></span>Scanning for networks…</div>","<div class=\"scan-hint\">Eroare la scan</div>":"<div class=\"scan-hint\">Scan error</div>","Salvat! Ceasul se reconectează…":"Saved! The clock is reconnecting…","Conectat! IP:":"Connected! IP:","Eroare conexiune":"Connection error","Sunet la pierderea conexiunii WiFi":"Sound when WiFi connection is lost","Sunet la notificare nouă de la PC":"Sound on new notification from PC","Sunet la depășirea limitei de viteză":"Sound when the speed limit is exceeded","Sunet la atingerea senzorului":"Sound when the sensor is touched","Nu s-a putut salva ordinea. Reîncărcați pagina.":"Couldn't save the order. Reload the page.","Modificările nu au fost salvate. Verificați conexiunea și reîncercați.":"Couldn't save the priority order. Reload the page.","Se încarcă...":"Loading...","Nimic activ":"Nothing active","Modificările nu au fost salvate. Verificați conexiunea și reîncercați.":"Couldn't save the tile settings. Reload the page.","Eroare:":"Error:","Selectați o localitate și introduceți cheia API":"Select a location and enter the API key","Eroare la salvare":"Error while saving","Introduceți un format":"Enter a format","Caracter invalid — folosiți doar Y, M, D, W, / . ( ) sau spațiu":"Invalid character — use only Y, M, D, W, / . ( ) or space","Y trebuie să fie YY sau YYYY":"Y must be YY or YYYY","Formatul trebuie să conțină cel puțin Y, M, D sau W":"The format must contain at least Y, M, D or W","Comutare la WiFi... Ceasul se reconectează.":"Switching to WiFi... The clock is reconnecting.","Eroare":"Error","Mod AP pornit! Conectați-vă la rețeaua":"AP mode started! Connect to the network","Activ -":"Active -","Eroare la deconectare":"Error while disconnecting","Parola rețea (opțional)":"Network password (optional)","Ceasul emite propria rețea WiFi. Conectați-vă la ea pentru a-l accesa.":"The clock is broadcasting its own WiFi network. Connect to it to access it.","Ceasul este conectat la un router (mod WiFi). Setările de mai jos se aplică data viitoare când porniți modul AP.":"The clock is connected to a router (WiFi mode). The settings below apply the next time you start AP mode.","Introduceți un SSID":"Enter an SSID","Parola trebuie să aibă minim 8 caractere":"The password must be at least 8 characters","din 5 - se încarcă setările utilizatorului…":"of 5 - loading user settings…","Eroare la încărcare (":"Error loading (","Nu s-au putut încărca setările după 5 încercări. Reîncărcați pagina manual.":"Couldn't load the settings after 5 attempts. Reload the page manually.","Nu s-au putut încărca tile-urile. Reîncărcați pagina.":"Couldn't load the tiles. Reload the page.","Comutați în modul AP":"Switch to AP mode","Comutați în modul WiFi":"Switch to WiFi mode","Ajutor AP":"AP Help","Arătați/ascundeți parola":"Show/hide password","Arătați/ascundeți cheia":"Show/hide key","Deconectare":"Log out","Lăsați gol pentru a păstra parola actuală":"Leave blank to keep the current password","Introduceți parola":"Enter password","ex: Octoglow":"e.g. Octoglow","Parola rețea":"Network password","ex: DD.MM.YYYY":"e.g. DD.MM.YYYY","ex: Luați medicamentele!":"e.g. Take your medication!","Lipiți cheia aici":"Paste the key here","ex: Moisei,RO sau Baia Mare,RO":"e.g. Moisei,RO or Baia Mare,RO","ex: Română, Engleză...":"e.g. Romanian, English...","Notificări PC":"PC Notifications","Notificări":"Notifications","Plic":"Envelope","Săgeată sus":"Arrow Up","Săgeată jos":"Arrow Down","Minus":"Minus","Soare":"Sun","Nor":"Cloud","Ploaie":"Rain","Furtună":"Storm","Ninsoare":"Snow","Vânt":"Wind","Lună":"Moon","Semnal":"Signal","Exclamare":"Exclamation","Pauză":"Pause","Blocat":"Locked","Video":"Video","Puternic":"Loud","Discret":"Soft","Bip dublu":"Double Beep","Bip triplu":"Triple Beep","Tile anterior":"Previous Tile","Tile următor":"Next Tile","Porniți/opriți ecranul":"Turn Screen On/Off","Creșteți luminozitatea":"Increase Brightness","Scădeți luminozitatea":"Decrease Brightness","Dezactivați/activați buzzer-ul":"Disable/Enable Buzzer","Reporniți ESP32":"Restart ESP32","Niciunul":"None","Clinchet":"Chime","Clopot":"Bell","Sonerie":"Doorbell","Xilofon":"Xylophone","Glisando de harpă":"Harp Glissando","Sclipici de cristal":"Crystal Sparkle","Val blând":"Gentle Wave","Cântec de leagăn":"Lullaby","Sirenă":"Siren","Claxon":"Horn","Bipuri robot":"Robot Beeps","Fanfară":"Fanfare","Oprire":"Power Down","Pornire":"Power Up","Bătaie de inimă":"Heartbeat","Gong zen":"Zen Gong","Bule":"Bubbles","Fluierat":"Whistle","Alertă puternică":"Loud Alert","Se descarcă update-ul...":"Downloading the update...","Update instalat. Se repornește...":"Update installed. Restarting...","necunoscută":"unknown","Fișier invalid":"Invalid file","Fișierul de backup este gol":"The backup file is empty","Se validează…":"Validating…","(creat pe firmware":"(created on firmware",", curent":", current","Backup valid":"Valid backup","Applying settings…":"Applying settings…","Restarting…":"Restarting…","Setările au fost șterse. Ceasul repornește în modul de configurare (Access Point)…":"The settings have been erased. The clock is restarting in configuration mode (Access Point)…","Nivel":"Level","Volum":"Volume","Nicio rețea găsită":"No network found","<div class=\"scan-hint\">Nicio rețea găsită</div>":"<div class=\"scan-hint\">No network found</div>","Copiat!":"Copied!","Copiați":"Copy","Silențios":"Silent","Atingere":"Tap","Atingere scurtă a senzorului":"A short tap on the sensor","Atingere dublă":"Double Tap","Două atingeri rapide, consecutive":"Two quick, consecutive taps","Schimbare tile":"Tile Change","Conexiune WiFi Pierdută":"WiFi Connection Lost","Notificare nouă":"New Notification","Depășire viteză ETS2":"ETS2 Speed Limit Exceeded","Activați mai întâi în tile manager":"Enable it in Tile Manager first","Senin (zi)":"Clear (day)","Senin (noapte)":"Clear (night)","Innorat":"Cloudy","Vânt / ceață":"Wind / Fog","Iconiță personalizată":"Custom icon","Automat (implicit)":"Automatic (default)","Iconiță:":"Icon:","Niciun text configurat":"No text configured","Rulează -":"Running -","Oprit":"Stopped","Inactiv":"Inactive","Afișează notificări primite de Octoglow Connect":"Shows notifications received from Octoglow Connect","Custom (":"Custom (","Artist + titlu":"Artist + Title","Artist":"Artist","Titlu":"Title","Duminică":"Sunday","Luni":"Monday","Marți":"Tuesday","Miercuri":"Wednesday","Joi":"Thursday","Vineri":"Friday","Sâmbătă":"Saturday","Dum":"Sun","Lun":"Mon","Mar":"Tue","Mie":"Wed","Vin":"Fri","Sam":"Sat","°C Celsius":"°C Celsius","°F Fahrenheit":"°F Fahrenheit","24h (13:45)":"24h (13:45)","12h (1:45)":"12h (1:45)","Trebuie să existe cel puțin un tile pornit":"At least one Tile must be turned on","Muzică":"Music","Muzică în pauză":"Paused music","Cheie configurată, se așteaptă fetch…":"Key configured, waiting for fetch…","Ultima valoare:":"Last value:","Română (ro)":"Romanian (ro)","DD/MM/YYYY":"DD/MM/YYYY","Format prea lung":"Format too long","M trebuie să fie MM":"M must be MM","D trebuie să fie DD":"D must be DD","Română":"Romanian","Mod AP":"AP Mode","Mod AP - 192.168.4.1":"AP Mode - 192.168.4.1","Mod WiFi":"WiFi Mode","Necunoscut":"Unknown","Setări AP salvate!":"AP settings saved!","SSID:":"SSID:","Cont actualizat cu succes":"Account updated successfully","Reîncercare":"Retry","Neconectat":"Not connected","Mod AP -":"AP Mode -","Stare Tile Manager incompletă (items.length=":"Incomplete Tile Manager state (items.length=",", expected=":", expected=","- API OK":"- API OK","(fără cheie API)":"(no API key)","Setări încărcate.":"Settings loaded.","). Se reîncearcă…":"). Retrying…","Dezactivat":"Disabled","Temporizator":"Timer","Sună! Apăsați pentru a opri":"Ringing! Tap to stop","Oprit -":"Stopped -","Opriți alarma":"Stop alarm","Play / Pause":"Play / Pause","Timer":"Timer","Setări timer":"Timer Settings","5 minutes":"5 minutes","10 minutes":"10 minutes","25 minutes":"25 minutes","1 Hour":"1 Hour","Tranziție de la tile circuit la tile prioritar":"Transition from Circuit Tile to Priority Tile","Tranziție de la tile prioritar la tile circuit":"Transition from Priority Tile to Circuit Tile","Eroare la scan":"Scan error","Notificări Windows":"Windows Notifications","Octoglow Connect este o aplicație care face ca dispozitivul dumneavoastră să comunice cu ceasul dumneavoastră Octoglow, trimițând date prin internet către acesta.":"Octoglow Connect is an app that makes your device communicate with your Octoglow clock, sending data to it over the internet.","Puteți descărca Octoglow Connect direct din":"You can download Octoglow Connect directly from","acest repozitoriu":"this repository","Pentru următoarele tile-uri veți avea nevoie de Octoglow Connect:":"For the following tiles you will need Octoglow Connect:","detectează melodia care se redă în acel moment pe dispozitivul dumneavoastră (Spotify, browser, etc.) prin Windows Media Session și o trimite la fiecare câteva secunde.":"detects the track currently playing on your device (Spotify, browser, etc.) via Windows Media Session and sends it every few seconds.","ascultă notificările de tip toast din Windows și le trimite către ceas (cu eliminare automată a diacriticelor și trunchiere la un număr maxim de caractere).":"listens for Windows toast notifications and sends them to the clock (with automatic removal of diacritics and truncation to a maximum number of characters).","dacă jocul rulează, citește telemetria live (viteza curentă) și o transmite către ceas în timp real. Necesită instalarea suplimentară, o singură dată, a unui plugin în joc — vezi Configurarea Integrării Vitezei ETS2.":"if the game is running, it reads live telemetry (current speed) and sends it to the clock in real time. It requires the one-time additional installation of an in-game plugin — see ETS2 Speed Integration Setup.","Modul AP permite ca Octoglow-ul dumneavoastră să își creeze propria rețea Wi-Fi, în cazul în care conexiunea de acasă eșuează sau necesită depanare; în acest mod, unele tile-uri s-ar putea să nu se poată sincroniza cu conexiunea la Internet.":"AP mode lets your Octoglow create its own Wi-Fi network, in case your home connection fails or needs troubleshooting; in this mode, some tiles may not be able to sync with the Internet connection.","Dacă doriți să schimbați limba interfeței sau limba unui anumit tile, puteți face asta din managerul de limbi. Cele mai des suportate limbi sunt româna și engleza, dar unele tile-uri pot suporta și alte limbi.":"If you want to change the language of the interface or the language of a particular tile, you can do this from the language manager. The most commonly supported languages are Romanian and English, but some tiles may support other languages too.","Această acțiune șterge definitiv toate setările, rețeaua WiFi salvată și contul de acces, apoi repornește ceasul în modul de configurare inițială (Access Point). Acțiunea nu poate fi anulată. Doriți să continuați?":"This action permanently deletes all settings, the saved WiFi network and the access account, then restarts the clock into initial setup mode (Access Point). This action cannot be undone. Do you want to continue?","Sunet redat când countdown-ul ajunge la 0":"Sound played when the countdown reaches 0","Opriți countdown-ul pentru a schimba durata":"Stop the countdown to change the duration","Ore":"Hours","Minute":"Minutes","Secunde (între 1 și 3600)":"Seconds (1 to 3600)","Secunde":"Seconds","Implicit":"Default","Meteo":"Weather","Bine ați venit,":"Welcome,","Setări redare curentă":"Now Playing Settings","Ajutor redare curentă":"Now Playing Help","Ajutor meteo":"Weather Help","Setări temperatură":"Temperature Settings","Setări oră":"Time Settings","Setări dată":"Date Settings","Ajutor dată":"Date Help","Setări memento":"Reminder Settings","Setări desen":"Drawing Settings","Setări presiune":"Pressure Settings","Setări economizor ecran":"Screen Saver Settings","Setări monedă":"Currency Settings","Nicio localitate găsită":"No location found","Desen personalizat 8×32":"Custom drawing 8×32","Monitor hardware":"Hardware Monitor","CPU, memorie și spațiu de stocare":"CPU, memory and storage space","Memorie RAM":"RAM Memory","Memorie PSRAM":"PSRAM Memory","Stocare (Flash)":"Storage (Flash)","Sistem":"System","Cip":"Chip","Frecvență CPU":"CPU Frequency","Nuclee":"Cores","Memorie flash":"Flash Memory","Detalii memorie":"Memory Details","RAM liber":"Free RAM","Cel mai mare bloc alocabil":"Largest allocatable block","Minim liber atins":"Lowest free reached","Spațiu firmware liber":"Free firmware space","Setați limba interfeței, a datei și a vremii":"Set the interface, date and weather language","Setări de limbă":"Language Settings","Stare hardware":"Hardware Status","Notă muzicală":"Musical Note","Automat":"Automatic","Setări contor":"Counter Settings","Link canal":"Channel link","Cheie API":"API key","Fără date":"No data","Cheie salvată - lăsați gol pentru a o păstra":"Key saved - leave blank to keep it","Contor":"Counter","Doar numărul":"Number only","Nume și număr":"Name and number","Acces interfață web":"Web Interface Access","Ce afișează tile-ul":"What the tile shows","Doar temperatura":"Temperature only","Doar umiditatea":"Humidity only","Doar starea vremii":"Conditions only","Temperatură și umiditate":"Temperature and humidity","Temperatură și starea vremii":"Temperature and conditions","Umiditate și starea vremii":"Humidity and conditions","Temperatură, umiditate și starea vremii":"Temperature, humidity and conditions","Sunet la deschiderea interfeței web dintr-un browser":"Sound when the web interface is opened from a browser","Viteză scroll":"Scroll Speed","Cât de repede se derulează textul":"How fast the text scrolls","Viteza contează doar la tile-urile al căror text nu încape pe ecran și se derulează.":"Speed only matters for tiles whose text doesn't fit the screen and scrolls.","Viteză pentru toate tile-urile":"Speed for all tiles","Viteză globală":"Global speed","Milisecunde între pași — mai puțin înseamnă mai rapid":"Milliseconds between steps — lower is faster","Viteză individuală per tile":"Individual speed per tile","Zero în față":"Leading zero","Afișează 02:30 în loc de 2:30":"Show 02:30 instead of 2:30","Ora și data":"Time & Date","Preluați ora de pe rețea":"Get Time From Network","Ceasul își ia singur ora și data prin internet":"The clock gets the time and date over the internet by itself","Ora se pierde la fiecare repornire și trebuie introdusă mai jos":"The time is lost at every restart and has to be entered below","Setați ora manual":"Set The Time Manually","Ora ceasului:":"Clock time:","De pe dispozitiv":"From this device","Aplicați":"Apply","Completați data și ora":"Fill in both the date and the time","Ora a fost setată!":"Time set!","Mod de pornire implicit":"Default Start Mode","Ce pornește ceasul când ia curent":"What the clock starts in when it gets power","Nu s-au putut încărca setările după 5 încercări:":"Couldn't load the settings after 5 attempts:","Reîncărcați pagina manual.":"Reload the page manually.","Nu există conexiune WiFi de pierdut în modul Access Point":"There is no WiFi connection to lose in Access Point mode","Necesită o conexiune la internet pentru a verifica actualizările":"Needs an internet connection to check for updates","Acest tile are nevoie de o conexiune la internet":"This tile needs an internet connection","Editați":"Edit","Adăugați un tile":"Add a Tile","Toate tile-urile sunt adăugate":"All tiles have been added","Adăugați în tile-uri circuit":"Add to Circuit Tiles","Adăugați în tile-uri prioritare":"Add to Priority Tiles","Alegeți ce doriți să adăugați în listă.":"Choose what to add to the list.","Toate tile-urile sunt deja adăugate.":"Every tile has already been added.","Ștergeți din listă":"Remove from list","Modificările nu au fost salvate. Verificați conexiunea și reîncercați.":"Changes could not be saved. Check the connection and try again.","Ceasul, în formatul ales":"The clock, in the format you chose","Data curentă":"Today's date","Temperatura din senzorul intern":"Temperature from the internal sensor","Piesa redată pe calculator":"What is playing on your computer","Vremea din localitatea aleasă":"Weather for the location you picked","Un text scris de dumneavoastră":"A text you write yourself","Desenul dumneavoastră pe matrice":"Your own drawing on the matrix","Presiunea atmosferică":"Atmospheric pressure","Animații când ceasul stă":"Animations while the clock idles","Cursul valutar ales":"The exchange rate you picked","Numărul de abonați":"Your subscriber count","Mesajele trimise de Octoglow Connect":"Messages sent by Octoglow Connect","Afișează o alertă când interfața este accesată":"Shows an alert when the interface is accessed","Viteza din joc, pe matrice":"In-game speed, on the matrix","Timpul măsurat, în timp real":"Elapsed time, live","Piesa redată, peste restul tile-urilor":"What is playing, over the other tiles","Temporizator cu alarmă sau Pomodoro":"A timer with an alarm, or Pomodoro","Ștergeți din listă?":"Remove from the list?","Tile-ul va fi scos din listă și oprit. Îl puteți adăuga oricând înapoi.":"The tile will be taken out of the list and turned off. You can add it back at any time.","Ștergeți":"Remove","Afișați conținutul indisponibil":"Show Unavailable Content","Arată estompat ce nu se poate folosi acum":"Shows what cannot be used right now, dimmed","Nu s-a putut salva setarea. Reîncărcați pagina.":"Could not save the setting. Reload the page.","Evidențiați tile-ul activ":"Highlight the Active Tile","Colorează în listă tile-ul aflat pe matrice":"Tints the tile that is on the matrix right now","Credentiale incorecte":"Incorrect credentials","Neautentificat":"Not signed in","Parola actuala incorecta":"The current password is incorrect","Username invalid":"Invalid username","Parola noua trebuie sa aiba cel putin 4 caractere":"The new password must be at least 4 characters","Lipseste corpul cererii":"The request body is missing","JSON invalid":"Invalid JSON","Nicio retea WiFi salvata":"No WiFi network saved","Opriti mai intai preluarea orei de pe retea":"Turn off network time first","Data sau ora invalida":"Invalid date or time","Lipseste SSID":"SSID is missing","SSID-ul nu poate fi gol":"The SSID cannot be empty","SSID prea lung (max 32 caractere)":"SSID too long (32 characters max)","Parola trebuie sa aiba minim 8 caractere (sau lasata goala)":"The password must be at least 8 characters (or left empty)","Cheie API invalida":"Invalid API key","5 minute":"5 minutes","10 minute":"10 minutes","25 minute":"25 minutes","1 oră":"1 Hour","Se încarcă backup-ul…":"Loading backup…","Se aplică setările…":"Applying settings…","Se repornește…":"Restarting…","Fluiditate afișaj":"Display Smoothness","Resetați":"Reset","Bucle pe secundă":"Loops per second","Cât de des se redesenează matricea":"How often the matrix is redrawn","Cea mai lungă pauză":"Longest pause","În ultima secundă":"In the last second","Record de la resetare":"Record since reset","Cea mai lungă pauză înregistrată":"The longest pause recorded","Cea mai lentă cerere":"Slowest request","Trimiterea interfeței":"Serving the interface","Cât ține matricea ocupată o încărcare de pagină":"How long a page load keeps the matrix busy","Nicio cerere încă":"No request yet","Nu s-a putut reseta. Reîncărcați pagina.":"Could not reset. Reload the page.","Alarmă":"Alarm","Alarme":"Alarms","Alarma":"Alarm","Până la trei alarme, pe zilele alese":"Up to three alarms, on the days you pick","Setări alarmă":"Alarm Settings","Alarmă în":"Alarm in","Nicio alarmă activă":"No alarm set","Alarmă în mai puțin de un minut":"Alarm in under a minute","minut":"minute","minute":"minutes","de minute":"minutes","oră":"hour","ore":"hours","de ore":"hours","zi":"day","zile":"days","de zile":"days","Nicio zi":"No day","Zilnic":"Every day","Luni - vineri":"Monday - Friday","Weekend":"Weekend","Lu":"Mo","Ma":"Tu","Mi":"We","Jo":"Th","Vi":"Fr","Sâ":"Sa","Du":"Su","Când sună alarma":"When the alarm goes off","Zile":"Days","Ton":"Tone","Sunetul alarmei":"The sound it makes","Ascultați tonul":"Hear the tone","Clasic":"Classic","Carillon":"Carillon","Dimineață":"Morning","Radar":"Radar","Insistent":"Insistent","Melodie":"Melody","Nu s-a putut salva alarma. Reîncărcați pagina.":"Could not save the alarm. Reload the page.","Nu s-a putut opri alarma. Reîncărcați pagina.":"Could not stop the alarm. Reload the page.","Adăugați o alarmă":"Add an alarm","Toate cele 3 alarme sunt adăugate":"All 3 alarms are added","Ștergeți alarma":"Delete the alarm","Excelent":"Excellent","Bun":"Good","Slab":"Weak","Foarte slab":"Very weak","Viteză maximă":"Top speed","Canal":"Channel","Router":"Router","MAC-ul rețelei":"Network MAC","Stare":"Status","Detaliile nu au putut fi citite":"The details could not be read","Deconectați":"Disconnect","Opțiuni de alimentare":"Power Options","Opriți, reporniți sau treceți în somn":"Power off, restart or sleep","Opriți":"Power off","Se oprește tot. Țineți apăsat senzorul tactil pentru a porni ceasul înapoi.":"Everything shuts down. Hold the touch sensor to switch the clock back on.","Reporniți":"Restart","Ceasul repornește singur în câteva secunde.":"The clock comes back on its own in a few seconds.","Somn":"Sleep","Ecranul se stinge. Se trezește la atingere sau la o notificare.":"The display goes dark. A touch or a notification brings it back.","Se oprește…":"Shutting down…","Se stinge ecranul…":"Turning the display off…","Ceasul s-a oprit. Țineți apăsat senzorul tactil pentru a-l porni.":"The clock is off. Hold the touch sensor to switch it on.","Ceasul repornește. Reîncărcați pagina în câteva secunde.":"The clock is restarting. Reload the page in a few seconds.","Ecranul a fost stins":"The display is off","Senzorul tactil nu poate porni ceasul inapoi":"The touch sensor cannot switch the clock back on","Actiune necunoscuta":"Unknown action","Somn automat":"Automatic Sleep","Stinge ecranul după o perioadă fără activitate":"Turns the display off after a spell of inactivity","Stinge după":"Sleep after","Timpul fără activitate":"Time without activity","O notificare de la Octoglow Connect, o piesă redată sau pierderea conexiunii contează ca activitate și trezesc ecranul. La fel și senzorul tactil.":"A notification from Octoglow Connect, a track playing or a dropped connection all count as activity and wake the display. So does the touch sensor.","Minimul este un minut":"One minute is the minimum","Maximul este 24 de ore":"24 hours is the maximum","Nu s-au putut salva setările de somn. Reîncărcați pagina.":"Could not save the sleep settings. Reload the page."};
+    I18N_TR["Tonuri personalizate"] = "Custom tones";
+    I18N_TR["Redare curentă"] = "Now Playing";
+    I18N_TR["Mini-vizualizator"] = "Mini visualizer";
+    I18N_TR["Stil vizualizator"] = "Visualizer style";
+    I18N_TR["Sensibilitate"] = "Sensitivity";
+    I18N_TR["Înlocuiește iconița cu nivelurile audio."] = "Replace the icon with audio levels.";
+    I18N_TR["Reglează cât de puternic reacționează vizualizarea."] = "Adjust how strongly the visualization responds.";
+    I18N_TR["Modificările nu au fost salvate. Verificați conexiunea și reîncercați."] = "Changes could not be saved. Check the connection and try again.";
+    I18N_TR["Setări afișare"] = "Display Settings";
+    I18N_TR["Setări de afișare"] = "Display Settings";
+    I18N_TR["Afișaj"] = "Display";
+    I18N_TR["Bare"] = "Bars";
+    I18N_TR["Oglindă"] = "Mirror";
+    I18N_TR["Puncte"] = "Dots";
     I18N_TR["Știați că?"] = "Did you know?";
     I18N_TR["Aspectul cadranului"] = "Watchface skin";
     I18N_TR["Compact"] = "Compact";
@@ -5481,6 +5499,7 @@
     I18N_TR["Implicit"] = "Default";
     I18N_TR["Nu s-a putut salva"] = "Could not save";
     I18N_TR["Schimbare volum"] = "Volume Change";
+    I18N_TR["Arată volumul timp de 3 secunde după ultima schimbare."] = "Shows the volume for 3 seconds after the last change.";
     I18N_TR["Volumul Windows, timp de 3 secunde după ultima schimbare"] = "Windows volume, for 3 seconds after the last change";
     I18N_TR["Iconiță după ieșirea audio"] = "Follow the audio output icon";
     I18N_TR["Căști, boxe sau Bluetooth; dezactivează pentru o iconiță fixă."] = "Headphones, speakers or Bluetooth; turn off to use a fixed icon.";
@@ -5521,6 +5540,8 @@
     I18N_TR["Încercați din nou"] = "Try again";
     I18N_TR["Alte componente din ESP-IDF"] = "Other components in ESP-IDF";
     I18N_TR["ESP-IDF, sistemul pe care rulează ceasul, conține și alte componente open-source, fiecare cu licența ei. Espressif publică lista completă la"] = "ESP-IDF, the system the clock runs on, contains further open-source components, each under its own license. Espressif publishes the full list at";
+    I18N_TR["Matricea LED a ceasului"] = "Clock LED matrix";
+    I18N_TR["Cifre pătrate ca pe Watchface și litere majuscule potrivite."] = "Square Watchface digits with matching capital letters.";
     var UI_LANG = (function() {
       try {
         var v = localStorage.getItem(`octoglowUiLang`);
@@ -5571,6 +5592,15 @@
               node._i18nTiTarget = tiTarget;
               if (ti !== tiTarget) node.setAttribute(`title`, tiTarget)
             }
+          }
+        }
+        var aria = node.getAttribute(`aria-label`);
+        if (aria !== null) {
+          if (aria !== node._i18nAriaTarget) node._i18nAriaRo = I18N_TR.hasOwnProperty(aria) ? aria : null;
+          if (node._i18nAriaRo) {
+            var ariaTarget = UI_LANG === `en` ? I18N_TR[node._i18nAriaRo] : node._i18nAriaRo;
+            node._i18nAriaTarget = ariaTarget;
+            if (aria !== ariaTarget) node.setAttribute(`aria-label`, ariaTarget);
           }
         }
         var ch = node.childNodes;
@@ -5646,7 +5676,7 @@
           subtree: !0,
           characterData: !0,
           attributes: !0,
-          attributeFilter: [`placeholder`, `title`]
+          attributeFilter: [`placeholder`, `title`, `aria-label`]
         })
       } catch (e) {}
     }
@@ -7172,6 +7202,7 @@
               <option value=6>Italic</option>
               <option value=7>Țopăit</option>
               <option value=10>Bloc</option>
+              <option value=11>Squarish</option>
             </select></span><span class=chevron onclick="event.stopPropagation();go('s-fonttype')"><svg viewbox="0 0 24 24" fill=currentColor height=18 width=18>
                 <path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z" />
               </svg></span></div>
@@ -7234,7 +7265,7 @@
         <div class=mdd-icon><svg viewbox="0 0 24 24" fill=currentColor height=24 width=24>
             <path d="M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67V7z" />
           </svg></div>
-        <div class=mdd-title>Setări display</div>
+        <div class=mdd-title>Setări afișare</div>
       </div>
       <div class=mdd-body>
         <div class=dlg-sl style="padding:4px 0 12px">Ce să afișeze ceasul</div>
@@ -7262,8 +7293,24 @@
     <div class=mdd-body>
       <div class=dlg-sl style="padding:0 0 12px">Ce să afișeze pe ceas</div>
       <div class=card id=np-mode-list></div>
+      <div class=card style="margin-top:12px">
+        <div class=li><div class="lic lc-amb"><svg viewBox="0 0 24 24" width=20 height=20 fill=currentColor><path d="M3 10h3v10H3zm5-6h3v16H8zm5 3h3v13h-3zm5 5h3v8h-3z"/></svg></div>
+          <div class=li-body><div class=li-head>Mini-vizualizator</div><div class=li-sub>Înlocuiește iconița cu nivelurile audio.</div></div>
+          <div class=li-trail><div class=sw onclick="saveNpSpectrum(true)"><input type=checkbox id=np-spectrum aria-label="Mini-vizualizator"><span class=sw-track></span><span class=sw-thumb></span></div></div>
+        </div>
+      </div>
+      <div id=np-spectrum-style-row class=mdd-tf-wrap style="margin-top:16px">
+        <label class=mdd-label for=np-spectrum-style>Stil vizualizator</label>
+        <select class=mdd-input id=np-spectrum-style onchange="saveNpSpectrum(false)"><option value=0>Bare</option><option value=1>Oglindă</option><option value=2>Puncte</option></select>
+      </div>
+      <div id=np-spectrum-sensitivity-row class=card style="margin-top:16px"><div class="li static" style="border-bottom:none">
+        <div class="lic lc-blu"><svg viewBox="0 0 24 24" fill=currentColor height=20 width=20><path d="M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z"/></svg></div>
+        <div class=li-body><div class=li-head>Sensibilitate</div><div class=li-sub>Reglează cât de puternic reacționează vizualizarea.</div>
+          <div class=dur-row><span class="dur-val dur-val-lead" id=np-spectrum-sensitivity-value>50%</span><input type=range min=0 max=100 value=50 id=np-spectrum-sensitivity aria-label="Sensibilitate" oninput="document.getElementById('np-spectrum-sensitivity-value').textContent=this.value+'%';saveNpSpectrum(false)" onchange="saveNpSpectrum(false)"></div>
+        </div>
+      </div></div>
       <div style="height:16px"></div>
-      <div class=card>
+      <div class=card id=np-adaptive-icon-row>
         <div class=li style="border-bottom:none">
           <div class="lic lc-amb"><svg viewbox="0 0 24 24" fill=currentColor height=20 width=20><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg></div>
           <div class=li-body>
@@ -7352,13 +7399,22 @@
   <div class=md-dialog id=volume-sett-dlg style="width:min(480px,calc(100vw - 32px))">
     <div class=mdd-head><div class=mdd-icon id=volume-sett-icon></div><div class=mdd-title>Schimbare volum</div></div>
     <div class=mdd-body>
-      <p class=mdd-hint>Necesită Octoglow Connect pornit. Schimbările repetate actualizează valoarea fără să reia tranziția.</p>
-      <div class="li static"><div class=li-body><div class=li-head>Iconiță după ieșirea audio</div><div class=li-sub style="white-space:normal">Căști, boxe sau Bluetooth; dezactivează pentru o iconiță fixă.</div></div><div class=li-trail><div class=sw onclick=toggleVolumeAdaptive()><input type=checkbox id=volume-adaptive-cb><span class=sw-track></span><span class=sw-thumb></span></div></div></div>
+      <p class=mdd-hint>Arată volumul timp de 3 secunde după ultima schimbare.</p>
+      <div class="li static"><div class="lic lc-blu" id=volume-adaptive-icon></div><div class=li-body><div class=li-head>Iconiță după ieșirea audio</div><div class=li-sub style="white-space:normal">Căști, boxe sau Bluetooth; dezactivează pentru o iconiță fixă.</div></div><div class=li-trail><div class=sw onclick=toggleVolumeAdaptive()><input type=checkbox id=volume-adaptive-cb><span class=sw-track></span><span class=sw-thumb></span></div></div></div>
       <div class=mdd-tf-wrap id=volume-fixed-wrap><label class=mdd-label for=volume-icon-select>Iconiță fixă</label><select class=mdd-input id=volume-icon-select onchange="setVolumeIcon(this.value)"></select></div>
       <div class=mdd-tf-wrap><label class=mdd-label for=volume-font-select>Font</label><select class=mdd-input id=volume-font-select onchange="setIndividualFontType('volume',this.value)"></select></div>
-      <div class=mdd-tf-wrap><label class=mdd-label for=volume-trans-select>Tranziție tile</label><select class=mdd-input id=volume-trans-select onchange="setVolumeTransition(this.value)"></select></div>
     </div>
     <div class=mdd-actions><button class="mbtn mbtn-fill" onclick=closeVolumeSettingsDlg()>Gata</button></div>
+  </div>
+
+  <div class=md-scrim id=battery-sett-scrim onclick=closeBatterySettingsDlg()></div>
+  <div class=md-dialog id=battery-sett-dlg>
+    <div class=mdd-head><div class=mdd-icon id=battery-sett-icon></div><div class=mdd-title>Bateria dispozitivului extern</div></div>
+    <div class=mdd-body>
+      <div class=dlg-sl style="padding:0 0 6px">Timp afișare</div>
+      <div class=mdd-tf-wrap style="margin-bottom:0"><label class=mdd-label>Secunde (între 1 și 3600)</label><input class=mdd-input type=number min=1 max=3600 step=1 inputmode=numeric id=battery-dur-slider onfocus="this.dataset.last=this.value" oninput="durBoxInput(this,onBatteryDurInput)" onchange="durBoxCommit(this,onBatteryDurInput)"></div>
+    </div>
+    <div class=mdd-actions><button class="mbtn mbtn-fill" onclick=closeBatterySettingsDlg()>Gata</button></div>
   </div>
 
   <div class=md-scrim id=bar-sett-scrim onclick=closeBarSettingsDlg()></div>
@@ -8779,6 +8835,9 @@
       }, {
         v: 10,
         n: `Bloc`
+      }, {
+        v: 11,
+        n: `Squarish`
       }],
       buzzerVolume = 80,
       buzzerPreset = `calm`,
@@ -12847,7 +12906,8 @@
         `Mako înclinat spre dreapta.`,
         `Majusculele Mako sar în sus și în jos, pe toate cele 8 rânduri.`,
         ``, ``, // 8 and 9 (Umbră, Terminal) were removed; Bloc kept its id
-        `Litere Mako cu trase verticale duble și aspect mai dens.`
+        `Litere Mako cu trase verticale duble și aspect mai dens.`,
+        `Cifre pătrate ca pe Watchface și litere majuscule potrivite.`
       ],
       // sanitizeUtf8(): the accented letters the clock draws plain; anything
       // else outside ASCII it leaves out.
@@ -12985,6 +13045,16 @@
       return fontMako(ch, size).map(function(c) { return (c | (c << 1)) & 0xFF })
     }
 
+    var SQUARISH_DIGITS = `7f4141417f,00007f0000,794949494f,494949497f,0f0808087f,4f49494979,7f49494979,010101017f,7f4949497f,4f4949497f`.split(`,`);
+    var SQUARISH_LETTERS = `7f0909097f,7f49494936,7f41414141,7f4141413e,7f49494941,7f09090901,7f41494979,7f0808087f,41417f4141,7040417f01,7f08142241,7f40404040,7f020c027f,7f0608307f,7f4141417f,7f0909090f,7f4151215f,7f09192946,4f49494979,01017f0101,7f4040407f,0f3040300f,7f4078407f,6314081463,0304780403,6151494543`.split(`,`);
+    function fontSquarish(ch, size) {
+      var c = ch.toUpperCase().charCodeAt(0), hex = c >= 48 && c <= 57 ? SQUARISH_DIGITS[c - 48] : c >= 65 && c <= 90 ? SQUARISH_LETTERS[c - 65] : null;
+      if (!hex) return fontMako(ch, size);
+      var cols = [];
+      for (var i = 0; i < hex.length && cols.length < size; i += 2) cols.push(parseInt(hex.slice(i, i + 2), 16));
+      return cols;
+    }
+
     // pixGetChar(): one character in one of our own fonts.
     function fontPixGlyph(m, ch, size) {
       switch (m) {
@@ -13002,13 +13072,15 @@
           return fontHop(ch, size);
         case 10:
           return fontBlock(ch, size);
+        case 11:
+          return fontSquarish(ch, size);
         default:
           return fontTiko(ch, size)
       }
     }
 
     function fontIsPixel(m) {
-      return m > 0 && m < 11
+      return m > 0 && m < 12
     }
 
     // appendGlyphAuto(): a character's columns and the blank one after it.
@@ -14420,7 +14492,7 @@
       iconPickerScope = scope;
       iconPickerKey = key;
       var titleEl = document.getElementById(`iconpicker-title`);
-      if (titleEl) titleEl.textContent = i18nT(`Iconiță: `) + label;
+      if (titleEl) titleEl.textContent = i18nT(`Iconiță: `) + i18nT(label);
       var curSel = scope === `cd` ? ((cdEventsV[key] || {}).i || 0) : scope === `wx` ? indivWxIcon[key] : indivIcon[key];
       var grid = document.getElementById(`iconpicker-grid`);
       grid.innerHTML = ``;
@@ -14600,9 +14672,10 @@
         var currencyGearHtml = isCurrency ? `<button class=\"np-gear-btn\" onclick=\"openCurrencySettingsDlg(event)\" title=\"Setări monedă\">` + gearSvg + `</button>` : ``;
         var cdGearHtml = isCd ? `<button class=\"np-gear-btn\" onclick=\"openCdSettingsDlg(event)\" title=\"Setări evenimente\">` + gearSvg + `</button>` : ``;
         var abGearHtml = isAb ? `<button class=\"np-gear-btn\" onclick=\"openAbSettingsDlg(event)\" title=\"Setări MSI Afterburner\">` + gearSvg + `</button>` : ``;
+        var batteryGearHtml = item.id === 13 ? `<button class=\"np-gear-btn\" onclick=\"openBatterySettingsDlg(event)\" title=\"Timp afișare\">` + gearSvg + `</button>` : ``;
         var socIdx = (item.id === 12) ? 0 : -1;
         var socialGearHtml = socIdx >= 0 ? `<button class=\"np-gear-btn\" onclick=\"openSocialSettingsDlg(event,` + socIdx + `)\" title=\"Setări contor\">` + gearSvg + `</button>` : ``;
-        d.innerHTML = `<span class="drag-handle"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M11 18c0 1.1-.9 2-2 2s-2-.9-2-2 .9-2 2-2 2 .9 2 2zm-2-8c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0-6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm6 4c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z"/></svg></span><span class="lic-wrap"><div class="lic ` + ILCLS[item.id] + `">` + ISVG[item.id] + `</div><span class="tile-warn" hidden>!</span></span><div class="tile-body"><div class="tile-head">` + NAMES[item.id] + `</div>` + (isNp ? `<div class="tile-sub" id="nptxt-` + idx + `">` + priorityLine(`nowplaying`, !1, ``) + `</div>` : isWx ? `<div class="tile-sub" id="wxtxt-` + idx + `">` + wxPreviewText() + `</div>` : isCanvas ? `<div class="tile-sub">Desen personalizat 8×32</div>` : isMemoTile ? `<div class="tile-sub" id="memotxt-` + idx + `">` + (memoText || i18nT(TILE_DESC[5])) + `</div>` : isHour ? `<div class="tile-sub" id="hourtxt-` + idx + `">` + hourPreviewText() + `</div>` : isHw ? `<div class="tile-sub" id="hwtxt-` + idx + `">` + hwPreviewText() + `</div>` : isDate ? `<div class="tile-sub" id="datetxt-` + idx + `">` + datePreviewText() + `</div>` : isTemp ? `<div class="tile-sub" id="temptxt-` + idx + `">` + tempPreviewText() + `</div>` : isPressure ? `<div class="tile-sub" id="pressuretxt-` + idx + `">` + pressurePreviewText() + `</div>` : isScreensaver ? `<div class="tile-sub" id="sstxt-` + idx + `">` + ssAnimPreviewText() + `</div>` : isCurrency ? `<div class="tile-sub" id="currencytxt-` + idx + `">` + currencyPreviewText() + `</div>` : socIdx >= 0 ? `<div class="tile-sub" id="soctxt-` + item.id + `">` + socialPreviewText(socIdx) + `</div>` : isAb ? `<div class="tile-sub" id="abtxt-` + idx + `">` + abPreviewText() + `</div>`  : item.id === 13 ? `<div class="tile-sub" id="batterytxt-` + idx + `">` + (batteryLineV || i18nT(TILE_DESC[13])) + `</div>` : isCd ? `<div class="tile-sub" id="cdtxt-` + idx + `">` + cdPreviewText() + `</div>` : ``) + `</div>` + npHelpHtml + wxHelpHtml + dateHelpHtml + tempGearHtml + hourGearHtml + hwGearHtml + dateGearHtml + npGearHtml + wxGearHtml + memoGearHtml + canvasGearHtml + pressureGearHtml + ssGearHtml + currencyGearHtml + socialGearHtml + abGearHtml + cdGearHtml + swHtml;
+        d.innerHTML = `<span class="drag-handle"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M11 18c0 1.1-.9 2-2 2s-2-.9-2-2 .9-2 2-2 2 .9 2 2zm-2-8c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0-6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm6 4c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z"/></svg></span><span class="lic-wrap"><div class="lic ` + ILCLS[item.id] + `">` + ISVG[item.id] + `</div><span class="tile-warn" hidden>!</span></span><div class="tile-body"><div class="tile-head">` + NAMES[item.id] + `</div>` + (isNp ? `<div class="tile-sub" id="nptxt-` + idx + `">` + priorityLine(`nowplaying`, !1, ``) + `</div>` : isWx ? `<div class="tile-sub" id="wxtxt-` + idx + `">` + wxPreviewText() + `</div>` : isCanvas ? `<div class="tile-sub">Desen personalizat 8×32</div>` : isMemoTile ? `<div class="tile-sub" id="memotxt-` + idx + `">` + (memoText || i18nT(TILE_DESC[5])) + `</div>` : isHour ? `<div class="tile-sub" id="hourtxt-` + idx + `">` + hourPreviewText() + `</div>` : isHw ? `<div class="tile-sub" id="hwtxt-` + idx + `">` + hwPreviewText() + `</div>` : isDate ? `<div class="tile-sub" id="datetxt-` + idx + `">` + datePreviewText() + `</div>` : isTemp ? `<div class="tile-sub" id="temptxt-` + idx + `">` + tempPreviewText() + `</div>` : isPressure ? `<div class="tile-sub" id="pressuretxt-` + idx + `">` + pressurePreviewText() + `</div>` : isScreensaver ? `<div class="tile-sub" id="sstxt-` + idx + `">` + ssAnimPreviewText() + `</div>` : isCurrency ? `<div class="tile-sub" id="currencytxt-` + idx + `">` + currencyPreviewText() + `</div>` : socIdx >= 0 ? `<div class="tile-sub" id="soctxt-` + item.id + `">` + socialPreviewText(socIdx) + `</div>` : isAb ? `<div class="tile-sub" id="abtxt-` + idx + `">` + abPreviewText() + `</div>`  : item.id === 13 ? `<div class="tile-sub" id="batterytxt-` + idx + `">` + (batteryLineV || i18nT(TILE_DESC[13])) + `</div>` : isCd ? `<div class="tile-sub" id="cdtxt-` + idx + `">` + cdPreviewText() + `</div>` : ``) + `</div>` + npHelpHtml + wxHelpHtml + dateHelpHtml + tempGearHtml + hourGearHtml + hwGearHtml + dateGearHtml + npGearHtml + wxGearHtml + memoGearHtml + canvasGearHtml + pressureGearHtml + ssGearHtml + currencyGearHtml + socialGearHtml + abGearHtml + batteryGearHtml + cdGearHtml + swHtml;
         d.appendChild(makeRemoveBtn(`circuit`, item.id));
         var container = document.createElement(`div`);
         container.style.position = `relative`;
@@ -14991,20 +15064,72 @@
       return (prioHiddenV & 1 << PRIO_BIT[id]) !== 0
     }
 
+    // A burst of edits produces one latest snapshot per endpoint. Visibility
+    // is applied first, so a newly added tile is not disabled by its old mask.
+    var tileManagerPending = new Map(), tileManagerSaving = false, tileManagerTimer = null, tileManagerRevision = 0;
+    function postTileManagerMutation(url, body, failureText) {
+      ++tileManagerRevision;
+      var previous = tileManagerPending.get(url);
+      var merged = new URLSearchParams(previous ? previous.body : ``);
+      new URLSearchParams(body).forEach(function(value, key) { merged.set(key, value); });
+      tileManagerPending.set(url, { body: merged.toString(), failureText: failureText });
+      clearTimeout(tileManagerTimer);
+      tileManagerTimer = setTimeout(flushTileManagerMutations, 150);
+    }
+    async function flushTileManagerMutations() {
+      if (tileManagerSaving || !tileManagerPending.size) return;
+      tileManagerSaving = true;
+      try {
+        while (tileManagerPending.size) {
+          var batch = Array.from(tileManagerPending.entries());
+          tileManagerPending.clear();
+          batch.sort(function(a,b) { return (a[0] === `/tilehidden` ? -1 : 0) - (b[0] === `/tilehidden` ? -1 : 0); });
+          for (var i = 0; i < batch.length; i++) {
+            var url = batch[i][0], entry = batch[i][1];
+            try { await attemptTileManagerMutation(url, entry.body, 0); }
+            catch (error) {
+              // Preserve unsaved edits. A later edit or network recovery retries
+              // them without replacing the user's list with stale /state data.
+              for (var j=i; j<batch.length; j++) {
+                var key=batch[j][0], old=batch[j][1], newer=tileManagerPending.get(key);
+                if (newer) {
+                  var values=new URLSearchParams(old.body);
+                  new URLSearchParams(newer.body).forEach(function(v,k){values.set(k,v);});
+                  newer.body=values.toString();
+                } else tileManagerPending.set(key,old);
+              }
+              console.error(`[octoglow] tile manager save failed`, url, error);
+              showToast(i18nT(entry.failureText));
+              return;
+            }
+          }
+        }
+      } finally { tileManagerSaving = false; }
+    }
+    async function attemptTileManagerMutation(url, body, attempt) {
+      var controller = new AbortController();
+      var timeout = setTimeout(function() { controller.abort(); }, 8000);
+      try {
+        var r = await fetch(url, { method: `POST`,
+          headers: { "Content-Type": `application/x-www-form-urlencoded` }, body: body, signal: controller.signal });
+        if (r.ok) return;
+        var error = new Error(`HTTP ` + r.status);
+        error.retryable = r.status === 408 || r.status === 429 || r.status >= 500;
+        throw error;
+      } catch (error) {
+        if (attempt < 3 && error.retryable !== false) {
+          await new Promise(function(resolve) { setTimeout(resolve, 350 * (attempt + 1)); });
+          return attemptTileManagerMutation(url, body, attempt + 1);
+        }
+        throw error;
+      } finally { clearTimeout(timeout); }
+    }
+    window.addEventListener(`online`, flushTileManagerMutations);
+
     function saveTileHidden() {
       if (!stateLoadComplete) return;
-      fetch(`/tilehidden`, {
-        method: `POST`,
-        headers: {
-          "Content-Type": `application/x-www-form-urlencoded`
-        },
-        body: `circuit=` + tileHiddenV + `&prio=` + prioHiddenV
-      }).then(function(r) {
-        if (!r.ok) throw new Error(`save failed`)
-      }).catch(function() {
-        showToast(i18nT(`Nu s-a putut salva lista de tile-uri. Reîncărcați pagina.`));
-        loadHomeState()
-      })
+      postTileManagerMutation(`/tilehidden`, `circuit=` + tileHiddenV + `&prio=` + prioHiddenV,
+        `Modificările nu au fost salvate. Verificați conexiunea și reîncercați.`, 0)
     }
 
     // No work to do beyond the class: .tile-editing is what the morph
@@ -15453,23 +15578,14 @@
       var ord = priorityItems.map(function(it) {
         return it.id
       }).join(`,`);
-      fetch(`/priorityorder`, {
-        method: `POST`,
-        headers: {
-          "Content-Type": `application/x-www-form-urlencoded`
-        },
+      postTileManagerMutation(`/priorityorder`,
         // npPriority is sent explicitly (rather than letting the backend
         // infer it from whether "nowplaying" happens to appear in `order`)
         // so an unrelated reorder can never silently flip Now Playing back
         // into Circuit Tiles just because this particular save's snapshot
         // of priorityItems didn't include it.
-        body: `order=` + encodeURIComponent(ord) + `&npPriority=` + (npIsPriority() ? 1 : 0)
-      }).then(function(r) {
-        if (!r.ok) throw new Error(`save failed`)
-      }).catch(function() {
-        showToast(`Nu s-a putut salva ordinea prioritară. Reîncărcați pagina.`);
-        loadHomeState()
-      })
+        `order=` + encodeURIComponent(ord) + `&npPriority=` + (npIsPriority() ? 1 : 0),
+        `Modificările nu au fost salvate. Verificați conexiunea și reîncercați.`, 0)
     }
 
     // What is typed only reaches a tile once it is a time the clock takes
@@ -16147,6 +16263,14 @@
       document.getElementById(`h-tiles-sub`).textContent = a.map(i18nT).join(` · `) || i18nT(`Nimic activ`)
     }
 
+    function refreshNpSpectrumVisibility(){var on=document.getElementById('np-spectrum').checked;for(var id of ['np-spectrum-style-row','np-spectrum-sensitivity-row'])document.getElementById(id).style.display=on?'':'none';document.getElementById('np-adaptive-icon-row').style.display=on?'none':'';}
+    function saveNpSpectrum(toggle){
+      var cb=document.getElementById('np-spectrum'),style=document.getElementById('np-spectrum-style');
+      if(toggle)cb.checked=!cb.checked;
+      refreshNpSpectrumVisibility();
+      postTileManagerMutation('/npvisualizer', 'enabled='+(cb.checked?1:0)+'&style='+style.value+'&sensitivity='+document.getElementById('np-spectrum-sensitivity').value,
+        `Modificările nu au fost salvate. Verificați conexiunea și reîncercați.`);
+    }
     function setNpMode(m) {
       pollHold(`npmode`);
       npM = m, buildNpModeList(), fetch(`/npmode`, {
@@ -16213,23 +16337,8 @@
         p += `&id` + i + `=` + it.id + `&en` + i + `=` + (it.enabled ? 1 : 0) + `&dur` + i + `=` + it.dur
       });
       for (var _x = 0; _x < SAVE_EXTRAS.length; _x++) p += SAVE_EXTRAS[_x]();
-      fetch(`/settings`, {
-        method: `POST`,
-        headers: {
-          "Content-Type": `application/x-www-form-urlencoded`
-        },
-        body: p
-      }).then(function(r) {
-        if (!r.ok) throw new Error(`save failed`)
-      }).catch(function() {
-        // This POST used to be fire-and-forget. The backend legitimately
-        // rejects (400) an incomplete/invalid tile list rather than persist
-        // it - which is correct - but nothing told the frontend, so the UI
-        // kept showing the just-made change as if it had saved. Tell the
-        // user and pull the real, currently-persisted state back in.
-        showToast(`Nu s-au putut salva setările tile-urilor. Reîncărcați pagina.`);
-        loadHomeState()
-      })
+      postTileManagerMutation(`/settings`, p,
+        `Modificările nu au fost salvate. Verificați conexiunea și reîncercați.`, 0)
     }
 
     function openSettingsDlg() {
@@ -16508,6 +16617,7 @@
           buildHwLists();
           refreshHwTilePreview()
         }
+        if(s.npVisualizer!==undefined){document.getElementById('np-spectrum').checked=!!s.npVisualizer;document.getElementById('np-spectrum-style').value=s.npVisualizerStyle||0;var sensitivity=s.npVisualizerSensitivity===undefined?50:s.npVisualizerSensitivity;document.getElementById('np-spectrum-sensitivity').value=sensitivity;document.getElementById('np-spectrum-sensitivity-value').textContent=sensitivity+'%';refreshNpSpectrumVisibility();}
         if (pollTakes(`npmode`, npM, s.npmode)) {
           npM = s.npmode;
           buildNpModeList()
@@ -17250,13 +17360,11 @@
     }
 
     function toggleVolume() {
-      var previous = volumeEn;
       volumeEn = !volumeEn;
       var cb = document.getElementById('volume-cb');
       if (cb) cb.checked = volumeEn;
-      fetch('/volumetoggle', {method:'POST', headers:{'Content-Type':'application/x-www-form-urlencoded'}, body:'enabled='+(volumeEn?1:0)})
-        .then(function(r) { if (!r.ok) throw new Error('save'); refreshDependentSettings(); })
-        .catch(function() { volumeEn = previous; if (cb) cb.checked = previous; showToast(i18nT('Nu s-a putut salva')); });
+      postTileManagerMutation(`/volumetoggle`, `enabled=` + (volumeEn ? 1 : 0), `Modificările nu au fost salvate. Verificați conexiunea și reîncercați.`);
+      refreshDependentSettings();
     }
     function toggleVolumeAdaptive() {
       volumeAdaptiveIconV = !volumeAdaptiveIconV;
@@ -17269,6 +17377,7 @@
     function openVolumeSettingsDlg(e) {
       if (e) e.stopPropagation();
       document.getElementById('volume-sett-icon').innerHTML = VOLUME_SVG;
+      document.getElementById('volume-adaptive-icon').innerHTML = VOLUME_SVG;
       document.getElementById('volume-adaptive-cb').checked = volumeAdaptiveIconV;
       var icons = document.getElementById('volume-icon-select');
       icons.innerHTML = '';
@@ -17281,7 +17390,6 @@
       fonts.innerHTML = '';
       FONT_TYPE_OPTIONS.forEach(function(f) { fonts.add(new Option(i18nT(f.n), String(f.v))); });
       fonts.value = String(indivFont.volume || 0);
-      fillVolumeTransition();
       document.getElementById('volume-sett-scrim').classList.add('open');
       document.getElementById('volume-sett-dlg').classList.add('open');
     }
@@ -17290,19 +17398,32 @@
       document.getElementById('volume-sett-dlg').classList.remove('open');
     }
 
+    function onBatteryDurInput(v) {
+      var idx = items.findIndex(function(it) { return it.id === 13; });
+      if (idx >= 0) items[idx].dur = parseInt(v, 10);
+    }
+
+    function openBatterySettingsDlg(e) {
+      if (e) e.stopPropagation();
+      document.getElementById('battery-sett-icon').innerHTML = ISVG[13];
+      var item = items.find(function(it) { return it.id === 13; });
+      if (item) document.getElementById('battery-dur-slider').value = item.dur;
+      document.getElementById('battery-sett-scrim').classList.add('open');
+      document.getElementById('battery-sett-dlg').classList.add('open');
+    }
+
+    function closeBatterySettingsDlg() {
+      document.getElementById('battery-sett-scrim').classList.remove('open');
+      document.getElementById('battery-sett-dlg').classList.remove('open');
+    }
+
     function toggleGameFps() {
       gameFpsEn = !gameFpsEn;
       var cb = document.getElementById(`gamefps-cb`);
       if (cb) cb.checked = gameFpsEn;
       var sub = document.getElementById(`gamefps-sub`);
       if (sub) sub.textContent = gameFpsLineText();
-      fetch(`/gamefpstoggle`, {
-        method: `POST`,
-        headers: {
-          "Content-Type": `application/x-www-form-urlencoded`
-        },
-        body: `enabled=` + (gameFpsEn ? 1 : 0)
-      });
+      postTileManagerMutation(`/gamefpstoggle`, `enabled=` + (gameFpsEn ? 1 : 0), `Modificările nu au fost salvate. Verificați conexiunea și reîncercați.`);
       refreshDependentSettings()
     }
     var wxSelLat = null,
@@ -19163,9 +19284,14 @@
         if (t) t.classList.remove(`greet-pending`)
       });
       // Top bar elevation on scroll
-      function loadHomeState() {
-      openUsLoadDialog();
-      setUsLoadStatus(stateLoadAttempt === 0 ? `Se încarcă setările utilizatorului de pe dispozitiv…` : i18nT(`Reîncercare `) + (stateLoadAttempt + 1) + ` din 5 - se încarcă setările utilizatorului…`);
+      function loadHomeState(silent) {
+      if (stateLoadComplete && (tileManagerSaving || tileManagerPending.size)) return;
+      var loadRevision = tileManagerRevision;
+      silent = silent === true;
+      if (!silent) {
+        openUsLoadDialog();
+        setUsLoadStatus(stateLoadAttempt === 0 ? `Se încarcă setările utilizatorului de pe dispozitiv…` : i18nT(`Reîncercare `) + (stateLoadAttempt + 1) + ` din 5 - se încarcă setările utilizatorului…`);
+      }
       // /state used to be `fetch().then(r => r.json())` with no look at the
       // status code, so *every* failure mode arrived here as the same opaque
       // "Unexpected token '<'" JSON parse error: an expired session (401 with a
@@ -19192,6 +19318,7 @@
         return r.json()
       }).then(function(s) {
         if (!s) return; // 401 handled above; we are navigating away
+        if (stateLoadComplete && (loadRevision !== tileManagerRevision || tileManagerSaving || tileManagerPending.size)) return;
         bOn = s.buzzer;
         document.getElementById(`btog-cb`).checked = bOn;
         document.getElementById(`h-bsub`).textContent = bOn ? `Beep la schimbarea tile-ului` : `Silențios`;
@@ -19642,8 +19769,11 @@
         window.dispatchEvent(new CustomEvent(`octoglow-state-ready`, {
           detail: s
         }));
-        setUsLoadStatus(`Setări încărcate.`);
-        closeUsLoadDialog();
+        stateLoadAttempt = 0;
+        if (!silent) {
+          setUsLoadStatus(`Setări încărcate.`);
+          closeUsLoadDialog();
+        }
         document.body.classList.remove(`boot-hide`)
       }).catch(function(err) {
         clearTimeout(killer);
@@ -19655,18 +19785,20 @@
         var why = timedOut ? `timeout` : (err && err.message ? err.message : err);
         console.error(`[octoglow] /state load attempt`, stateLoadAttempt + 1, `failed:`, why);
         if (stateLoadAttempt < 4) {
-          setUsLoadStatus(i18nT(`Eroare la încărcare (`) + (timedOut ? `timeout` : (err && err.message ? err.message : `necunoscută`)) + `). Se reîncearcă…`, !0);
+          if (!silent) setUsLoadStatus(i18nT(`Eroare la încărcare (`) + (timedOut ? `timeout` : (err && err.message ? err.message : `necunoscută`)) + `). Se reîncearcă…`, !0);
           stateLoadAttempt++;
-          setTimeout(loadHomeState, 500 * stateLoadAttempt);
+          setTimeout(function() { loadHomeState(silent); }, 500 * stateLoadAttempt);
           return
         }
         // The reason was only ever going to the console, which is where nobody
         // looks on a phone. Put it on screen with the failure.
-        setUsLoadStatus(i18nT(`Nu s-au putut încărca setările după 5 încercări:`) + ` ` + why +
-          `. ` + i18nT(`Reîncărcați pagina manual.`), !0);
-        var usAct = document.getElementById(`us-load-actions`);
-        if (usAct) usAct.style.display = ``;
-        showToast(`Nu s-au putut încărca tile-urile. Reîncărcați pagina.`)
+        if (!silent) {
+          setUsLoadStatus(i18nT(`Nu s-au putut încărca setările după 5 încercări:`) + ` ` + why +
+            `. ` + i18nT(`Reîncărcați pagina manual.`), !0);
+          var usAct = document.getElementById(`us-load-actions`);
+          if (usAct) usAct.style.display = ``;
+          showToast(`Nu s-au putut încărca tile-urile. Reîncărcați pagina.`)
+        }
       })
       }
       var stateLoadAttempt = 0;
@@ -19694,13 +19826,7 @@
       notifEn = !notifEn;
       var nc = document.getElementById(`notif-cb`);
       if (nc) nc.checked = notifEn;
-      fetch(`/notiftoggle`, {
-        method: `POST`,
-        headers: {
-          "Content-Type": `application/x-www-form-urlencoded`
-        },
-        body: `enabled=` + (notifEn ? 1 : 0)
-      });
+      postTileManagerMutation(`/notiftoggle`, `enabled=` + (notifEn ? 1 : 0), `Modificările nu au fost salvate. Verificați conexiunea și reîncercați.`);
       refreshDependentSettings()
     }
 
@@ -19758,13 +19884,7 @@
       webEn = !webEn;
       var wc = document.getElementById(`web-cb`);
       if (wc) wc.checked = webEn;
-      fetch(`/webtoggle`, {
-        method: `POST`,
-        headers: {
-          "Content-Type": `application/x-www-form-urlencoded`
-        },
-        body: `enabled=` + (webEn ? 1 : 0)
-      });
+      postTileManagerMutation(`/webtoggle`, `enabled=` + (webEn ? 1 : 0), `Modificările nu au fost salvate. Verificați conexiunea și reîncercați.`);
       refreshDependentSettings()
     }
 
@@ -19772,13 +19892,7 @@
       ets2En = !ets2En;
       var ec = document.getElementById(`ets2-cb`);
       if (ec) ec.checked = ets2En;
-      fetch(`/ets2toggle`, {
-        method: `POST`,
-        headers: {
-          "Content-Type": `application/x-www-form-urlencoded`
-        },
-        body: `enabled=` + (ets2En ? 1 : 0)
-      });
+      postTileManagerMutation(`/ets2toggle`, `enabled=` + (ets2En ? 1 : 0), `Modificările nu au fost salvate. Verificați conexiunea și reîncercați.`);
       refreshDependentSettings()
     }
 
@@ -19786,13 +19900,7 @@
       beamngEn = !beamngEn;
       var bc = document.getElementById(`beamng-cb`);
       if (bc) bc.checked = beamngEn;
-      fetch(`/beamngtoggle`, {
-        method: `POST`,
-        headers: {
-          "Content-Type": `application/x-www-form-urlencoded`
-        },
-        body: `enabled=` + (beamngEn ? 1 : 0)
-      });
+      postTileManagerMutation(`/beamngtoggle`, `enabled=` + (beamngEn ? 1 : 0), `Modificările nu au fost salvate. Verificați conexiunea și reîncercați.`);
       refreshDependentSettings()
     }
 
@@ -19800,13 +19908,7 @@
       lowBatteryEn = !lowBatteryEn;
       var lb = document.getElementById(`lowbattery-cb`);
       if (lb) lb.checked = lowBatteryEn;
-      fetch(`/lowbatterytoggle`, {
-        method: `POST`,
-        headers: {
-          "Content-Type": `application/x-www-form-urlencoded`
-        },
-        body: `enabled=` + (lowBatteryEn ? 1 : 0)
-      });
+      postTileManagerMutation(`/lowbatterytoggle`, `enabled=` + (lowBatteryEn ? 1 : 0), `Modificările nu au fost salvate. Verificați conexiunea și reîncercați.`);
       refreshDependentSettings()
     }
 
@@ -19814,13 +19916,7 @@
       assettoEn = !assettoEn;
       var ac = document.getElementById(`assetto-cb`);
       if (ac) ac.checked = assettoEn;
-      fetch(`/assettotoggle`, {
-        method: `POST`,
-        headers: {
-          "Content-Type": `application/x-www-form-urlencoded`
-        },
-        body: `enabled=` + (assettoEn ? 1 : 0)
-      });
+      postTileManagerMutation(`/assettotoggle`, `enabled=` + (assettoEn ? 1 : 0), `Modificările nu au fost salvate. Verificați conexiunea și reîncercați.`);
       refreshDependentSettings()
     }
 
@@ -19830,13 +19926,7 @@
       nfsu2En = !nfsu2En;
       var cb = document.getElementById(`nfsu2-cb`);
       if (cb) cb.checked = nfsu2En;
-      fetch(`/nfsu2toggle`, {
-        method: `POST`,
-        headers: {
-          "Content-Type": `application/x-www-form-urlencoded`
-        },
-        body: `enabled=` + (nfsu2En ? 1 : 0)
-      });
+      postTileManagerMutation(`/nfsu2toggle`, `enabled=` + (nfsu2En ? 1 : 0), `Modificările nu au fost salvate. Verificați conexiunea și reîncercați.`);
       refreshDependentSettings()
     }
 
@@ -19862,13 +19952,7 @@
       nfsmwEn = !nfsmwEn;
       var cb = document.getElementById(`nfsmw-cb`);
       if (cb) cb.checked = nfsmwEn;
-      fetch(`/nfsmwtoggle`, {
-        method: `POST`,
-        headers: {
-          "Content-Type": `application/x-www-form-urlencoded`
-        },
-        body: `enabled=` + (nfsmwEn ? 1 : 0)
-      });
+      postTileManagerMutation(`/nfsmwtoggle`, `enabled=` + (nfsmwEn ? 1 : 0), `Modificările nu au fost salvate. Verificați conexiunea și reîncercați.`);
       refreshDependentSettings()
     }
 
@@ -19894,13 +19978,7 @@
       nfscEn = !nfscEn;
       var cb = document.getElementById(`nfsc-cb`);
       if (cb) cb.checked = nfscEn;
-      fetch(`/nfsctoggle`, {
-        method: `POST`,
-        headers: {
-          "Content-Type": `application/x-www-form-urlencoded`
-        },
-        body: `enabled=` + (nfscEn ? 1 : 0)
-      });
+      postTileManagerMutation(`/nfsctoggle`, `enabled=` + (nfscEn ? 1 : 0), `Modificările nu au fost salvate. Verificați conexiunea și reîncercați.`);
       refreshDependentSettings()
     }
 
@@ -20126,13 +20204,7 @@
       vmEn = !vmEn;
       var vc = document.getElementById(`vm-cb`);
       if (vc) vc.checked = vmEn;
-      fetch(`/voicemeetertoggle`, {
-        method: `POST`,
-        headers: {
-          "Content-Type": `application/x-www-form-urlencoded`
-        },
-        body: `enabled=` + (vmEn ? 1 : 0)
-      });
+      postTileManagerMutation(`/voicemeetertoggle`, `enabled=` + (vmEn ? 1 : 0), `Modificările nu au fost salvate. Verificați conexiunea și reîncercați.`);
       refreshDependentSettings()
     }
 
@@ -20140,13 +20212,7 @@
       browserDownloadsEn = !browserDownloadsEn;
       var cb = document.getElementById(`browserdownload-cb`);
       if (cb) cb.checked = browserDownloadsEn;
-      fetch(`/browserdownloadtoggle`, {
-        method: `POST`,
-        headers: {
-          "Content-Type": `application/x-www-form-urlencoded`
-        },
-        body: `enabled=` + (browserDownloadsEn ? 1 : 0)
-      });
+      postTileManagerMutation(`/browserdownloadtoggle`, `enabled=` + (browserDownloadsEn ? 1 : 0), `Modificările nu au fost salvate. Verificați conexiunea și reîncercați.`);
       refreshDependentSettings()
     }
 
@@ -20171,13 +20237,7 @@
       qbitEn = !qbitEn;
       var cb = document.getElementById(`qbit-cb`);
       if (cb) cb.checked = qbitEn;
-      fetch(`/qbittoggle`, {
-        method: `POST`,
-        headers: {
-          "Content-Type": `application/x-www-form-urlencoded`
-        },
-        body: `enabled=` + (qbitEn ? 1 : 0)
-      });
+      postTileManagerMutation(`/qbittoggle`, `enabled=` + (qbitEn ? 1 : 0), `Modificările nu au fost salvate. Verificați conexiunea și reîncercați.`);
       refreshDependentSettings()
     }
 
@@ -20201,11 +20261,7 @@
       bambuEn = !bambuEn;
       var cb = document.getElementById(`bambu-cb`);
       if (cb) cb.checked = bambuEn;
-      fetch(`/bambutoggle`, {
-        method: `POST`,
-        headers: { "Content-Type": `application/x-www-form-urlencoded` },
-        body: `enabled=` + (bambuEn ? 1 : 0)
-      });
+      postTileManagerMutation(`/bambutoggle`, `enabled=` + (bambuEn ? 1 : 0), `Modificările nu au fost salvate. Verificați conexiunea și reîncercați.`);
       refreshDependentSettings();
     }
 
@@ -20255,13 +20311,7 @@
       obsEn = !obsEn;
       var cb = document.getElementById(`obs-cb`);
       if (cb) cb.checked = obsEn;
-      fetch(`/obstoggle`, {
-        method: `POST`,
-        headers: {
-          "Content-Type": `application/x-www-form-urlencoded`
-        },
-        body: `enabled=` + (obsEn ? 1 : 0)
-      });
+      postTileManagerMutation(`/obstoggle`, `enabled=` + (obsEn ? 1 : 0), `Modificările nu au fost salvate. Verificați conexiunea și reîncercați.`);
       refreshObsSub();
       refreshDependentSettings()
     }
@@ -21211,14 +21261,6 @@
         setTimeout(mdSliderFillAll, 0);
       }
 
-      window.fillVolumeTransition = function() {
-        var temporary = document.createElement('div');
-        temporary.innerHTML = transSelectHtml('volume-trans-options', indivTransPriority.volume || 0, '');
-        document.getElementById('volume-trans-select').innerHTML = temporary.querySelector('select').innerHTML;
-      };
-      window.setVolumeTransition = function(value) {
-        setIndividualPriorityTransition('volume', value);
-      };
       function transSelectHtml(idAttr, curVal, onchangeCall) {
         var opts = "";
         TRANSITION_OPTIONS.forEach(function(o) {

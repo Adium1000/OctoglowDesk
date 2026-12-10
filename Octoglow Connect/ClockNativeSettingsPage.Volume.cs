@@ -6,30 +6,16 @@ public sealed partial class ClockNativeSettingsPage
 {
     private void BuildVolumeContent(ClockDeviceState state)
     {
-        Add(Secondary(L(
-            "Necesită Octoglow Connect pornit. Rămâne afișat 3 secunde după ultima schimbare, fără să reia tranziția la fiecare pas.",
-            "Requires Octoglow Connect running. Stays visible for 3 seconds after the last change, without replaying the transition at each step.")));
+        var duration = NewSlider(1, 10, Math.Clamp(state.Int("volumeDuration", 3), 1, 10), 180);
+        duration.StepFrequency = 1;
+        duration.IsEnabled = state.Has("volumeDuration");
+        duration.ValueChanged += (_, args) => QueueSetting("volumeDuration", Str((int)Math.Round(args.NewValue)), 200);
+        Add(SettingsCard("\uE823", L("Timp afișare", "Display time"),
+            L("Cât timp rămâne volumul pe ecran după ultima schimbare.", "How long the volume stays on screen after the last change."),
+            SliderWithValue(duration, v => $"{Math.Round(v)} s")));
         var adaptive = Toggle(state.Bool("volumeAdaptiveIcon", true));
+        adaptive.Toggled += (_, _) => QueueSetting("volumeAdaptiveIcon", adaptive.IsOn ? "1" : "0");
         Add(SettingsCard("\uE767", L("Iconiță după ieșirea audio", "Follow the audio output icon"),
-            L("Căști, boxe sau Bluetooth; dezactivează pentru o iconiță fixă.",
-              "Headphones, speakers or Bluetooth; turn off to use a fixed icon."), adaptive));
-        var icon = IconChoiceBox(state.Int("iconSelVolume"), 38);
-        icon.IsEnabled = !adaptive.IsOn;
-        adaptive.Toggled += (_, _) =>
-        {
-            icon.IsEnabled = !adaptive.IsOn;
-            QueueSetting("volumeAdaptiveIcon", adaptive.IsOn ? "1" : "0");
-        };
-        icon.SelectionChanged += (_, _) => QueueSetting("iconSelVolume", ChoiceValue(icon));
-        Add(SettingsCard("\uE91B", L("Iconiță fixă", "Fixed icon"), null, icon));
-        var font = ChoiceBox(FontChoices(), Str(state.Int("fontTypeVolume")));
-        font.SelectionChanged += (_, _) => QueueSetting("fontTypeVolume", ChoiceValue(font));
-        Add(SettingsCard(FontGlyph, L("Font", "Font"), null, FontPicker(font, PriorityName("volume"))));
-        var transition = ChoiceBox(TransitionChoices(), Str(state.Int("tileTransVolume")));
-        transition.SelectionChanged += (_, _) => QueueSetting("tileTransVolume", ChoiceValue(transition));
-        Add(SettingsCard("\uE945", L("Tranziție", "Transition"),
-            L("Se aplică doar la apariția tile-ului.", "Plays only when the tile appears."),
-            EffectPicker(transition, PriorityName("volume"), true,
-                new EffectLook(Pace: state.Int("tileTransSpdVolume", 100), Font: state.Int("fontTypeVolume")))));
+            L("Alege iconița în funcție de ieșirea audio.", "Choose the icon for the audio output."), adaptive));
     }
 }

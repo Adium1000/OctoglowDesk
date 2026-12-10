@@ -11,7 +11,7 @@ namespace OctoglowSender;
 internal static class ClockFont
 {
     // Ids 8 and 9 (Umbra, Terminal) were removed from the clock; Bloc kept 10.
-    public const int Count = 11;
+    public const int Count = 12;
 
     // Printable ASCII, from ' ' on: sanitizeUtf8() leaves nothing else to draw.
     private const string LibraryHex =
@@ -175,6 +175,17 @@ internal static class ClockFont
     private static byte[] BlockGlyph(char ch, int size) =>
         MakoGlyph(ch, size).Select(column => (byte)(column | (column << 1))).ToArray();
 
+    private static readonly byte[][] SquarishDigits = "7f4141417f,00007f0000,794949494f,494949497f,0f0808087f,4f49494979,7f49494979,010101017f,7f4949497f,4f4949497f".Split(',').Select(Convert.FromHexString).ToArray();
+    private static readonly byte[][] SquarishLetters = "7f0909097f,7f49494936,7f41414141,7f4141413e,7f49494941,7f09090901,7f41494979,7f0808087f,41417f4141,7040417f01,7f08142241,7f40404040,7f020c027f,7f0608307f,7f4141417f,7f0909090f,7f4151215f,7f09192946,4f49494979,01017f0101,7f4040407f,0f3040300f,7f4078407f,6314081463,0304780403,6151494543".Split(',').Select(Convert.FromHexString).ToArray();
+
+    private static byte[] SquarishGlyph(char ch, int size)
+    {
+        var upper = Up(ch);
+        if (upper is >= '0' and <= '9') return Take(SquarishDigits[upper - '0'], size);
+        if (upper is >= 'A' and <= 'Z') return Take(SquarishLetters[upper - 'A'], size);
+        return MakoGlyph(ch, size);
+    }
+
     private static bool IsPixel(int mode) => mode is > 0 and < Count;
 
     // pixGetChar(): one character in one of the firmware's own fonts.
@@ -187,6 +198,7 @@ internal static class ClockFont
         6 => ItalicGlyph(ch, size),
         7 => HopGlyph(ch, size),
         10 => BlockGlyph(ch, size),
+        11 => SquarishGlyph(ch, size),
         _ => TikoGlyph(ch, size),
     };
 

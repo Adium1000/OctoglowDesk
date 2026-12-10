@@ -1,4 +1,4 @@
-namespace OctoglowSender.Devices.Macro.Models;
+﻿namespace OctoglowSender.Devices.Macro.Models;
 
 // These numeric values are shared by the V4/V5/V6 serial protocols. Keep them stable.
 internal enum MacroActionType
@@ -11,6 +11,7 @@ internal enum MacroActionType
     PreviousTab = 5,
     GoToTab = 6,
     Application = 7,
+    SystemHold = 8,
 }
 
 internal readonly record struct MacroAction(
@@ -34,6 +35,24 @@ internal sealed class MacroConfiguration
     public const int ToneEvents = 18;
     public const int CustomTonePacks = 5;
     public bool SupportsNamedTonePacks { get; set; }
+    public bool SupportsHoldActions { get; set; }
+    public bool SupportsTileManager {get;set;}
+    public int PriorityTileMask {get;set;} = 7;
+    public int VoiceModeMax {get;set;} = 4;
+    public bool SupportsCloudPlus {get;set;}
+    public bool HasTouchSensor {get;set;}
+    public int[] TabOledThemes {get;} = Enumerable.Repeat(255,5).ToArray();
+    public int EffectiveOledTheme { get {var assigned=TabOledThemes[Math.Clamp(ActiveTab-1,0,4)];var theme=assigned==255?OledTheme:assigned;return theme==9&&!InternetAccess?0:theme;} }
+    public OledStudioSettings Studio { get; } = new();
+    public int OledMaxTheme { get; set; } = 2;
+    public bool InternetAccess { get; set; }
+    public bool SupportsSeparateColors { get; set; }
+    private readonly MacroRgbColor[] _externalColors = Enumerable.Repeat(MacroRgbColor.Default,MaxTabs).ToArray();
+    public MacroRgbColor GetExternalColor(int tab) => SupportsSeparateColors ? _externalColors[CheckedTab(tab)] : GetTabColor(tab);
+    public void SetExternalColor(int tab, MacroRgbColor color) => _externalColors[CheckedTab(tab)] = color;
+    public bool SupportsOled { get; set; }
+    public int OledTheme { get; set; }
+    public bool OledPixelShift { get; set; } = true;
     private readonly string[] _customToneNames = new string[CustomTonePacks];
     public string GetCustomToneName(int pack) => _customToneNames[CheckedTab(pack)] ?? "";
     public void SetCustomToneName(int pack, string name) => _customToneNames[CheckedTab(pack)] = name;
@@ -45,8 +64,13 @@ internal sealed class MacroConfiguration
             .Any(existing => string.Equals(existing.Normalize(System.Text.NormalizationForm.FormC),
                 name.Normalize(System.Text.NormalizationForm.FormC), StringComparison.OrdinalIgnoreCase));
     }
-    public bool HasAddressableLighting => LightingEnabled && LedOutputMode != MacroLedOutputMode.ExternalOnly;
-    public bool HasExternalLighting => LightingEnabled && LedOutputMode != MacroLedOutputMode.AddressableOnly;
+    public bool HasLightingCapabilities { get; set; }
+    public bool HasSingleLed { get; set; } = true;
+    public bool HasRgb5v { get; set; }
+    public bool HasAddressableLeds { get; set; } = true;
+    public bool HasExternalOutput => HasSingleLed || HasRgb5v;
+    public bool HasAddressableLighting => HasAddressableLeds && LightingEnabled && LedOutputMode != MacroLedOutputMode.ExternalOnly;
+    public bool HasExternalLighting => HasExternalOutput && LightingEnabled && LedOutputMode != MacroLedOutputMode.AddressableOnly;
     public static readonly string[] Slots = ["b1", "b2", "b3", "b4", "b5", "b6", "b7", "knob", "cw", "ccw"];
 
     public int TabCount { get; set; } = 1;
@@ -63,6 +87,7 @@ internal sealed class MacroConfiguration
     public bool BuzzerEnabled { get; set; } = true;
     public int BuzzerVolume { get; set; } = 100;
     private readonly MacroAction[,] _actions = new MacroAction[MaxTabs, 10];
+    private readonly MacroAction[,] _holdActions = new MacroAction[MaxTabs, 8];
     private readonly MacroRgbColor[] _tabColors =
         Enumerable.Repeat(MacroRgbColor.Default, MaxTabs).ToArray();
     private readonly int[] _tabEffects = new int[MaxTabs];
@@ -99,7 +124,9 @@ internal sealed class MacroConfiguration
         for (var index = tab - 1; index < TabCount - 1; index++)
         {
             for (var slot = 0; slot < Slots.Length; slot++) _actions[index, slot] = _actions[index + 1, slot];
-            _tabColors[index] = _tabColors[index + 1];
+            for (var slot = 0; slot < 8; slot++) _holdActions[index, slot] = _holdActions[index + 1, slot];
+            TabOledThemes[index]=TabOledThemes[index+1];
+            _tabColors[index] = _tabColors[index + 1]; _externalColors[index] = _externalColors[index+1];
             _tabEffects[index] = _tabEffects[index + 1];
             _tabRgbEffects[index] = _tabRgbEffects[index + 1];
             _tabTonePacks[index] = _tabTonePacks[index + 1];
@@ -108,7 +135,9 @@ internal sealed class MacroConfiguration
         }
         var last = --TabCount;
         for (var slot = 0; slot < Slots.Length; slot++) _actions[last, slot] = default;
-        _tabColors[last] = MacroRgbColor.Default;
+        for (var slot = 0; slot < 8; slot++) _holdActions[last, slot] = default;
+        TabOledThemes[last]=255;
+        _tabColors[last] = _externalColors[last] = MacroRgbColor.Default;
         _tabEffects[last] = 0;
         _tabRgbEffects[last] = 0;
         _tabTonePacks[last] = 0;
@@ -120,6 +149,15 @@ internal sealed class MacroConfiguration
                 var action = _actions[index, slot];
                 if (action.Type != MacroActionType.GoToTab) continue;
                 _actions[index, slot] = action.Key1 == tab
+                    ? new MacroAction(MacroActionType.NextTab)
+                    : action.Key1 > tab ? action with { Key1 = action.Key1 - 1 } : action;
+            }
+        for (var index = 0; index < TabCount; index++)
+            for (var slot = 0; slot < 8; slot++)
+            {
+                var action = _holdActions[index, slot];
+                if (action.Type != MacroActionType.GoToTab) continue;
+                _holdActions[index, slot] = action.Key1 == tab
                     ? new MacroAction(MacroActionType.NextTab)
                     : action.Key1 > tab ? action with { Key1 = action.Key1 - 1 } : action;
             }
@@ -160,6 +198,19 @@ internal sealed class MacroConfiguration
     {
         if (tab is < 1 or > MaxTabs) throw new ArgumentOutOfRangeException(nameof(tab));
         _tabColors[tab - 1] = color;
+    }
+
+    public MacroAction GetHold(int tab, string slot)
+    {
+        var index = Array.IndexOf(Slots, slot);
+        return tab is >= 1 and <= MaxTabs && index is >= 0 and < 8 ? _holdActions[tab - 1, index] : default;
+    }
+
+    public void SetHold(int tab, string slot, MacroAction action)
+    {
+        var index = Array.IndexOf(Slots, slot);
+        if (tab is < 1 or > MaxTabs || index is < 0 or >= 8) throw new ArgumentOutOfRangeException(nameof(slot));
+        _holdActions[tab - 1, index] = action;
     }
 
     public MacroAction Get(int tab, string slot)

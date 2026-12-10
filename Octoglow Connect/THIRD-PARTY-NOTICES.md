@@ -69,3 +69,10 @@ FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
 COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
 IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+## Adafruit GFX font previews and Canvas text
+
+Cloud font preview samples are rasterized from the Adafruit GFX classic bitmap font
+and its included FreeSans/FreeMono font tables, matching the device firmware.
+The Canvas text tool also includes the classic 5×8 bitmap glyph table.
+Adafruit GFX copyright and license: `Licenses/Adafruit-GFX.txt`.

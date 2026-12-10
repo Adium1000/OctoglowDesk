@@ -389,6 +389,38 @@ public sealed partial class ClockNativeSettingsPage
         _linesCancellation?.Cancel();
         var cancellation = new CancellationTokenSource();
         _linesCancellation = cancellation;
+        var liveTimer = DispatcherQueue.CreateTimer();
+        liveTimer.Interval = TimeSpan.FromSeconds(1);
+        var liveBusy = false;
+        var liveRetryAfter = DateTime.MinValue;
+        async void PollLive()
+        {
+            if (liveBusy || cancellation.IsCancellationRequested || !CanPollTileLines() || DateTime.UtcNow < liveRetryAfter) return;
+            if (_linesState?.Bool("liveHl", true) == false) return;
+            liveBusy = true;
+            try
+            {
+                var result = await TryGetJsonAsync("/livetile", cancellation.Token);
+                if (cancellation.IsCancellationRequested) return;
+                liveRetryAfter = result is null ? DateTime.UtcNow.AddSeconds(10) : DateTime.MinValue;
+                string? active = null;
+                if (result is not null)
+                {
+                    string priority = result.String("prio");
+                    int tile = result.Int("tile", -1);
+                    active = priority.Length > 0 ? "p:" + priority : tile >= 0 ? "c:" + tile : null;
+                }
+                foreach (var (key, marker) in _liveTileMarkers)
+                {
+                    double opacity = key == active ? 1 : 0;
+                    if (marker.Opacity != opacity) marker.Opacity = opacity;
+                }
+            }
+            catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
+            finally { liveBusy = false; }
+        }
+        liveTimer.Tick += (_, _) => PollLive();
+        if (_linesState?.Bool("liveHl", true) != false) { liveTimer.Start(); PollLive(); }
         var timer = DispatcherQueue.CreateTimer();
         timer.Interval = TimeSpan.FromSeconds(1);
         var busy = false;
@@ -470,6 +502,7 @@ public sealed partial class ClockNativeSettingsPage
         return () =>
         {
             timer.Stop();
+            liveTimer.Stop();
             cancellation.Cancel();
             if (_linesCancellation == cancellation) _linesCancellation = null;
         };

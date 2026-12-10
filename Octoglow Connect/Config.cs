@@ -13,8 +13,22 @@ public class NowPlayingPlayer
 
     public NowPlayingPlayer Clone() => new() { Name = Name, Match = Match, Enabled = Enabled, BuiltIn = BuiltIn };
 }
+public sealed class LightDuoSavedDevice
+{
+    public string User { get; set; } = "";
+    public string PasswordEncrypted { get; set; } = "";
+    public string SessionEncrypted { get; set; } = "";
+    public LightDuoIntegrationSettings Integrations { get; set; } = new();
+    public string Id { get; set; } = "";
+    public string Address { get; set; } = "";
+    public string Host { get; set; } = "";
+    public int Port { get; set; } = 80;
+    public bool Disconnected { get; set; }
+
+}
 public class AppConfig
 {
+    public List<LightDuoSavedDevice> LightDuoDevices { get; set; } = [];
     public string Esp32Ip { get; set; } = "";
     public int Esp32Port { get; set; } = 80;
     // The saved clock's own id (its MAC) and name on the network, as its
@@ -198,6 +212,7 @@ public static partial class ConfigStore
 
     private class OnDisk
     {
+        public List<LightDuoSavedDevice> LightDuoDevices { get; set; } = [];
         public string Esp32Ip { get; set; } = "";
         public int Esp32Port { get; set; } = 80;
         public string Esp32Id { get; set; } = "";
@@ -293,6 +308,7 @@ public static partial class ConfigStore
                 return cfg;
             }
 
+            cfg.LightDuoDevices = onDisk.LightDuoDevices ?? [];
             cfg.Esp32Ip = onDisk.Esp32Ip;
             cfg.Esp32Port = onDisk.Esp32Port;
             cfg.Esp32Id = onDisk.Esp32Id ?? "";
@@ -445,6 +461,7 @@ public static partial class ConfigStore
         Directory.CreateDirectory(configDirectory);
         var onDisk = new OnDisk
         {
+            LightDuoDevices = cfg.LightDuoDevices,
             Esp32Ip = cfg.Esp32Ip,
             Esp32Port = cfg.Esp32Port,
             Esp32Id = cfg.Esp32Id,

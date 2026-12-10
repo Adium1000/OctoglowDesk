@@ -14,7 +14,8 @@ public static class DeviceState
     public static string StatusText(DeviceDescriptor device)
     {
         if (!device.IsOnline) return AppStrings.Get("device.disconnected");
-        if (device.Kind == DeviceKind.Macro || IsSignedIn(device))
+        if (device.Kind == DeviceKind.LightDuo) return AppStrings.IsEnglish ? "Available" : "Disponibil";
+        if (device.Kind is DeviceKind.Macro or DeviceKind.MacroCloud || IsSignedIn(device))
             return AppStrings.Get("device.connected");
         if (!DeskClockSession.Matches(device.Address ?? "", device.Port))
             return AppStrings.Get("device.disconnected");

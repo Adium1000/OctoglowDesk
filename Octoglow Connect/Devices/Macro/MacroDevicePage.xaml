@@ -68,7 +68,7 @@
                             <Rectangle x:Name="AddressablePreview" Width="38" Height="5" RadiusX="3" RadiusY="3"
                                        Fill="{ThemeResource AccentFillColorDefaultBrush}" />
                         </Grid>
-                        <Grid ColumnSpacing="14" RowSpacing="14">
+                        <Grid x:Name="HardwareGrid" ColumnSpacing="14" RowSpacing="14">
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="Auto" />
@@ -80,6 +80,26 @@
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
 
+                            <Border x:Name="CloudOled" Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2"
+                                    Width="190" Height="37.25" CornerRadius="6" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                    VerticalAlignment="Center" Visibility="Collapsed" Padding="2">
+                                <Grid>
+                                <Grid x:Name="CloudOledClassic">
+                                    <StackPanel Spacing="2">
+                                        <TextBlock Text="OCTOGLOW CLOUD" FontFamily="Consolas" FontSize="9" Foreground="White"/>
+                                        <Rectangle Height="1" Fill="#708090"/>
+                                        <TextBlock x:Name="CloudOledTab" Text="Tab 1" FontFamily="Consolas" FontSize="9" Foreground="White" MaxLines="1" TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock Text="B1   B2   B3   K1" FontFamily="Consolas" FontSize="8" Foreground="White"/>
+                                    </StackPanel>
+                                    <TextBlock x:Name="CloudOledActivity" FontFamily="Consolas" FontSize="9" Foreground="White" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                                </Grid>
+                                    <Viewbox x:Name="CloudThemePreview" Visibility="Collapsed" Stretch="Uniform">
+                                        <Canvas x:Name="CloudThemeCanvas" Width="128" Height="32">
+                                            <Canvas.Clip><RectangleGeometry Rect="0,0,128,32" /></Canvas.Clip>
+                                        </Canvas>
+                                    </Viewbox>
+                                </Grid>
+                            </Border>
                             <Border x:Name="KeyB1" Grid.Row="0" Grid.Column="0" Style="{StaticResource MacroKeyStyle}" AutomationProperties.Name="B1"><TextBlock Text="B1" Style="{StaticResource MacroKeyLabelStyle}" VerticalAlignment="Center" /></Border>
                             <Border x:Name="KeyB2" Grid.Row="0" Grid.Column="1" Style="{StaticResource MacroKeyStyle}" AutomationProperties.Name="B2"><TextBlock Text="B2" Style="{StaticResource MacroKeyLabelStyle}" VerticalAlignment="Center" /></Border>
                             <Border x:Name="KeyB3" Grid.Row="0" Grid.Column="2" Style="{StaticResource MacroKeyStyle}" AutomationProperties.Name="B3"><TextBlock Text="B3" Style="{StaticResource MacroKeyLabelStyle}" VerticalAlignment="Center" /></Border>
@@ -87,13 +107,14 @@
                                     Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
                                     AutomationProperties.Name="K1 encoder">
-                                <Grid>
-                                    <Rectangle x:Name="EncoderNotch" Width="4" Height="11" RadiusX="2" RadiusY="2"
+                                <!-- Fixed geometry shared by Macro and Cloud, independent of the press border. -->
+                                <Grid Width="80" Height="80" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                    <Grid x:Name="EncoderNotch" Width="80" Height="80" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                        <!-- Rotation is driven by the shared compositor controller. -->
+                                    <Rectangle Width="4" Height="11" RadiusX="2" RadiusY="2"
                                                Fill="{ThemeResource TextFillColorSecondaryBrush}"
-                                               HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,11,0,0"
-                                               RenderTransformOrigin="0.5,3.5">
-                                        <Rectangle.RenderTransform><RotateTransform x:Name="EncoderNotchRotation" /></Rectangle.RenderTransform>
-                                    </Rectangle>
+                                               HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,4,0,0" />
+                                    </Grid>
                                     <TextBlock x:Name="EncoderLabel" Text="K1" Style="{StaticResource MacroKeyLabelStyle}"
                                                VerticalAlignment="Center" HorizontalAlignment="Center" />
                                 </Grid>
@@ -123,11 +144,13 @@
                                     <ResourceDictionary x:Key="Default">
                                         <StaticResource x:Key="SelectorBarItemForegroundSelected" ResourceKey="AccentTextFillColorPrimaryBrush" />
                                         <StaticResource x:Key="SelectorBarItemForegroundPointerOver" ResourceKey="TextFillColorPrimaryBrush" />
+                                        <StaticResource x:Key="SelectorBarItemForegroundPressed" ResourceKey="TextFillColorPrimaryBrush" />
                                         <StaticResource x:Key="SelectorBarItemBackgroundPointerOver" ResourceKey="SubtleFillColorSecondaryBrush" />
                                     </ResourceDictionary>
                                     <ResourceDictionary x:Key="Light">
                                         <StaticResource x:Key="SelectorBarItemForegroundSelected" ResourceKey="AccentTextFillColorPrimaryBrush" />
                                         <StaticResource x:Key="SelectorBarItemForegroundPointerOver" ResourceKey="TextFillColorPrimaryBrush" />
+                                        <StaticResource x:Key="SelectorBarItemForegroundPressed" ResourceKey="TextFillColorPrimaryBrush" />
                                         <StaticResource x:Key="SelectorBarItemBackgroundPointerOver" ResourceKey="SubtleFillColorSecondaryBrush" />
                                     </ResourceDictionary>
                                 </ResourceDictionary.ThemeDictionaries>
@@ -135,6 +158,9 @@
                         </SelectorBar.Resources>
                         <SelectorBarItem x:Name="ButtonsItem" Tag="buttons">
                             <SelectorBarItem.Icon><FontIcon Glyph="&#xE765;" /></SelectorBarItem.Icon>
+                        </SelectorBarItem>
+                        <SelectorBarItem x:Name="DisplayItem" Tag="display" Visibility="Collapsed">
+                            <SelectorBarItem.Icon><FontIcon Glyph="&#xE7F4;" /></SelectorBarItem.Icon>
                         </SelectorBarItem>
                         <SelectorBarItem x:Name="LedItem" Tag="led">
                             <SelectorBarItem.Icon><FontIcon Glyph="&#xE706;" /></SelectorBarItem.Icon>

@@ -1,0 +1,64 @@
+OCTOGLOW LIGHT DUO - 0.1.0-test.2
+
+Firmware-ul principal este Firmware/Octoglow/Octoglow.ino.
+Pastreaza intreg folderul Octoglow, inclusiv web_assets.cpp, web_assets.h,
+self_test.h, HTML/JS, fonturi si licente. web_assets.cpp contine resursele
+comprimate si este compilat separat, pentru a usura preprocesarea Arduino.
+
+CORECTII
+- Lista Wi-Fi foloseste marcarea, separarea, colturile si indicatorul de
+  incarcare Material 3 Expressive din Clock, inclusiv pentru liste dinamice.
+- Securitatea unei retele este citita din rezultatul real al scanarii.
+  WPA, WPA2, WPA3, modurile mixte si Enterprise sunt etichetate separat.
+  Pentru mai multe BSSID cu acelasi SSID se foloseste rezultatul cel mai
+  puternic din scanarea curenta. Semnalul si ordinea pot varia intre scanari.
+- Informatiile Wi-Fi folosesc dialogul complet Clock: pictograma, SSID,
+  semnal si calitate, PHY/viteza maxima, latime canal, canal, IP, router si
+  BSSID (MAC-ul retelei). Nu se mai confunda MAC-ul ESP32 cu MAC-ul routerului.
+- Licentele folosesc schema si afisarea Clock: Octoglow, Biblioteci,
+  Sistem, Fonturi si iconite. Dialogul contine copyright, sursa si textul
+  licentei, organizat in paragrafe.
+- Tema nu mai este reaplicata daca valorile primite de la dispozitiv nu
+  s-au schimbat; lista de palete si focusul ei sunt pastrate intre poll-uri.
+- Connect: LightDuoPage este o pagina XAML compilata, inregistrata pentru
+  Frame.Navigate. WebView2 este initializat dupa Loaded si eliberat dupa
+  terminarea navigarii. Dispozitivul offline are un mesaj si Reincarcati.
+- Imaginea Light Duo este inclusa si in pachetul executabilului.
+- Ramane aceeasi aplicatie Octoglow Connect, cu acelasi nume si configuratie.
+  Light Duo se pastreaza separat de contul si telemetria Clock.
+
+INCARCARE
+Arduino IDE: ESP32C3 Dev Module, core ESP32 3.3.4, flash 4 MB,
+partitionare Default, USB CDC On Boot Enabled. Deschide Octoglow.ino si
+foloseste Upload fara Erase All Flash pentru a pastra contul si setarile.
+La prima configurare: reteaua Octoglow-Light-Duo-XXXXXX si http://192.168.4.1/.
+Contul, reteaua si aspectul din test.1 raman compatibile cu test.2.
+
+RGB A continua permanent R -> G -> B -> curcubeu, cu aceeasi temporizare.
+RGB B ramane oprit. Nu a fost trimisa automat nicio comanda de flash.
+
+BINARE
+Releases/0.1.0-test.2/Octoglow.ino.bin = numai aplicatia, offset 0x10000.
+Octoglow.ino.merged.bin = imagine completa 4 MB, offset 0x0, pentru instalare
+completa; scrierea ei sterge configuratia din zonele incluse. Pentru aceasta
+actualizare este preferabil Upload normal din Arduino IDE.
+
+VERIFICARI
+- Teste browser: randare desktop/telefon, separarea reala a randurilor,
+  dialog Wi-Fi cu pictograma si toate cele sase randuri, licente pe categorii
+  si dialog cu paragrafe, OOBE, cont, AP, teme si preferinte.
+- Test C++ cu enumul SDK real pentru etichetele de securitate.
+- Test C++ pentru toate pozitiile ciclului RGB si repetarea lui.
+- Teste Connect pentru salvare, identificare, migrare IP, offline/revenire
+  si pastrarea contului Clock.
+- Verificare in aplicatia Windows a deschiderii Light Duo si a navigarii.
+- La verificare Light Duo nu raspundea la IP-ul salvat 192.168.0.17.
+  Fluxurile web sunt verificate cu raspunsuri locale de test; noul firmware
+  mai necesita proba fizica pe placa.
+
+BUILD CONNECT
+Executabilul curent este in bin/Publish/NativeAot/OctoglowConnect.exe,
+in proiectul obisnuit Octoglow Connect. Pachetul include .NET 8.0.34.
+Sursa versiunii de runtime: https://builds.dotnet.microsoft.com/dotnet/release-metadata/8.0/releases.json
+Advisory verificat: https://github.com/dotnet/runtime/security/advisories/GHSA-p3jp-9v83-76w9
+Sursele si executabilul precedente sunt salvate in Backups inainte de copiere.

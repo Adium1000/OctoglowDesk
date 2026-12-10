@@ -9,7 +9,9 @@ namespace OctoglowSender.Devices.Macro;
 public sealed partial class MacroDevicePage
 {
     private string OutputLabel(bool addressable) => addressable
-        ? M("LED adresabil", "Addressable LED") : M("LED-uri externe", "External LEDs");
+        ? M("LED adresabil", "Addressable LED") : _configuration?.HasRgb5v == true
+            ? (_configuration.HasSingleLed ? M("RGB 5 V + LED simplu", "5 V RGB + single-color LED") : M("Matrice RGB 5 V", "5 V RGB matrix"))
+            : M("LED simplu", "Single-color LED");
 
     private void RenderSplitLighting()
     {
@@ -62,7 +64,7 @@ public sealed partial class MacroDevicePage
                     {
                         var next = desired[output];
                         if (next == confirmed[output]) continue;
-                        await MacroSerialBus.Instance.SaveOutputBrightnessAsync(output == 0, next);
+                        await _serial.SaveOutputBrightnessAsync(output == 0, next);
                         confirmed[output] = next;
                     }
                 }
@@ -112,7 +114,7 @@ public sealed partial class MacroDevicePage
         var controls = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         controls.Children.Add(slider);
         controls.Children.Add(amount);
-        BindLiveSlider(slider, amount, level => MacroSerialBus.Instance.SaveOutputBrightnessAsync(addressable, level), level =>
+        BindLiveSlider(slider, amount, level => _serial.SaveOutputBrightnessAsync(addressable, level), level =>
         {
             if (addressable) config.AddressableBrightness = level;
             else config.LedBrightness = level;
@@ -162,7 +164,7 @@ public sealed partial class MacroDevicePage
                     target = Selected(choice);
                 }
                 if (!ReferenceEquals(config, _configuration)) return;
-                await MacroSerialBus.Instance.SaveOutputEffectAsync(addressable, target, next);
+                await _serial.SaveOutputEffectAsync(addressable, target, next);
                 if (target == 0)
                     for (var index = 1; index <= MacroConfiguration.MaxTabs; index++) Set(index, next);
                 else Set(target, next);

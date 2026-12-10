@@ -1,71 +1,37 @@
 /*
- * Octoglow Macro firmware 0.2 - configuration protocol 12, Waveshare RP2040 Zero
- * Fiecare buton (b1..b7, knob) + rotirea encoder-ului (CW/CCW) are o
- * ACTIUNE configurabila, salvata in flash (EEPROM emulat). Configurarea
- * se face prin portul serial USB (CDC), care coexista cu interfata HID
- * de tastatura/media keys pe acelasi cablu USB - nu e nevoie de alt soft
- * in fundal, doar un terminal serial (Serial Monitor, PuTTY, etc) sau
- * aplicatia Octoglow Connect.
- *
- * Dupa ce salvezi o configuratie (SAVE / orice SET), placa functioneaza
- * complet standalone, fara PC-ul conectat la vreun soft - config-ul
- * ramane in flash intre reporniri.
- *
- * Biblioteci necesare:
- *   - Adafruit TinyUSB Library (for HID + CDC Serial)
- *   - Adafruit NeoPixel (for the onboard WS2812B)
- *   - RP2040 board package (Earle Philhower)
- *
- * Board settings in Arduino IDE:
- *   Board:    Raspberry Pi RP2040 Boards -> Waveshare RP2040 Zero
- *   USB Stack: Adafruit TinyUSB   (Serial devine automat CDC si se
- *              compune cu HID-ul custom de mai jos)
- *
- * See ../readme.md for the Connect configuration channel and flash format.
+ * Octoglow configuration firmware. User hardware options: HardwareConfig.h.
+ * USB HID keyboard/media/mouse and CDC configuration run on the same cable.
+ * Mappings, tabs, lighting and audio settings persist in emulated EEPROM.
+ * Board package: Earle Philhower RP2040. USB stack: Adafruit TinyUSB.
+ * Libraries: Adafruit TinyUSB, Adafruit NeoPixel; Cloud also uses GFX/SSD1306.
  */
 
 #include "Adafruit_TinyUSB.h"
 #include <Adafruit_NeoPixel.h>
+#include "HardwareConfig.h"
 #include <EEPROM.h>
 #include <hardware/clocks.h>
 #include <hardware/pwm.h>
+#include <pico/time.h>
 
-// ───────────────────────────────────────────────
-// PIN DEFINITIONS (conform layout fizic)
-// ───────────────────────────────────────────────
-#define PIN_BUZZER      1
-#define PIN_LED         2
-#define PIN_RGB_LED    16   // Waveshare RP2040 Zero onboard WS2812B
+// ----------------------------------------------------------------------------
+// HARDWARE: edit HardwareConfig.h
+// ----------------------------------------------------------------------------
 
-#define PIN_B1          3
-#define PIN_B2          4
-#define PIN_B3          5
-#define PIN_B4          6
-#define PIN_B5          7
-#define PIN_B6          8
-#define PIN_B7          14
-#define PIN_KNOB_BTN    15
+// Hardware switches and GPIO assignments are defined in HardwareConfig.h.
 
-#define PIN_ENC_A       27
-#define PIN_ENC_B       26
-
-// Change only this switch for a build with eight ordinary keys on GPIO 15.
-// The serial slot name stays "knob" so saved key mappings remain compatible.
-#define OCTOGLOW_MACRO_HAS_ENCODER 1
-#define OCTOGLOW_MACRO_FIRMWARE_VERSION "0.2"
-
-#define SERIAL_BAUD     115200
 
 // This Macro's onboard LED expects RGB wire order (red/green were swapped
 // with GRB). Other board revisions can override this at build time.
-#ifndef OCTOGLOW_MACRO_RGB_ORDER
-#define OCTOGLOW_MACRO_RGB_ORDER NEO_RGB
-#endif
-Adafruit_NeoPixel tabPixel(1, PIN_RGB_LED, OCTOGLOW_MACRO_RGB_ORDER + NEO_KHZ800);
 
-// ───────────────────────────────────────────────
+
+// ----------------------------------------------------------------------------
+#if HAS_ADDRESSABLE_LEDS
+Adafruit_NeoPixel tabPixel(ADDRESSABLE_LED_COUNT, PIN_RGB_LED, OCTOGLOW_MACRO_RGB_ORDER + NEO_KHZ800);
+#endif
+
 // HID DESCRIPTOR (Consumer + Keyboard)
-// ───────────────────────────────────────────────
+// ----------------------------------------------------------------------------
 uint8_t const hid_report_descriptor[] = {
   TUD_HID_REPORT_DESC_KEYBOARD(HID_REPORT_ID(1)),
   TUD_HID_REPORT_DESC_CONSUMER(HID_REPORT_ID(2)),
@@ -75,25 +41,26 @@ uint8_t const hid_report_descriptor[] = {
 Adafruit_USBD_HID usb_hid(hid_report_descriptor, sizeof(hid_report_descriptor),
                            HID_ITF_PROTOCOL_NONE, 2, false);
 
-// ───────────────────────────────────────────────
+// ----------------------------------------------------------------------------
 // ACTION SYSTEM
-// ───────────────────────────────────────────────
+// ----------------------------------------------------------------------------
 enum ActionType : uint8_t {
   ACT_NONE  = 0,
-  ACT_KEY   = 1,   // modifiers + pana la 2 taste (acopera si combinatii proprii)
+  ACT_KEY   = 1,   // Modifiers and up to two keys.
   ACT_MEDIA = 2,   // consumer control (volum, play/pause, etc)
   ACT_SCROLL = 3,  // key1: 1=up, 2=down
   ACT_TAB_NEXT = 4,
   ACT_TAB_PREV = 5,
   ACT_TAB_GOTO = 6, // key1: 1..tabCount
-  ACT_APP = 7       // media: host-side application ID; never a path
+  ACT_APP = 7,      // media: host-side application ID; never a path
+  ACT_SYSTEM = 8    // legacy hold behavior for B7 / K1
 };
 
 struct ButtonAction {
   uint8_t  type;
   uint8_t  modifiers;  // bitmask KEYBOARD_MODIFIER_*
   uint8_t  key1;
-  uint8_t  key2;       // 0 daca nu e folosita
+  uint8_t  key2;       // Zero if unused.
   uint16_t media;
 };
 
@@ -109,19 +76,21 @@ const char* const SLOT_NAMES[SLOT_COUNT] = {
 
 #define MAX_TABS 5
 ButtonAction tabActions[MAX_TABS][SLOT_COUNT];
+#define HOLD_SLOTS 8
+ButtonAction tabHoldActions[MAX_TABS][HOLD_SLOTS];
 uint8_t tabCount = 1;
 uint8_t activeTab = 0;
 // Preserve the existing terminal commands, which edit the active tab.
 #define actions tabActions[activeTab]
 
-// ───────────────────────────────────────────────
-// STATE (nelegat de actiuni: LED / buzzer)
-// ───────────────────────────────────────────────
+// ----------------------------------------------------------------------------
+// LIGHTING AND AUDIO STATE
+// ----------------------------------------------------------------------------
 bool     buzzerEnabled = true;
 uint8_t  buzzerVolume  = 100; // 0..100; 100 preserves the original loudness
 uint8_t  ledEffect     = 0;   // 0=static, 1=fade, 2=blink
-uint8_t  ledOutputMode = 0;   // 0=backlight + RGB, 1=RGB only
-bool     lightingEnabled = true;
+uint8_t  ledOutputMode = DEFAULT_LIGHTING_MODE;   // 0=backlight + RGB, 1=RGB only
+bool     lightingEnabled = HAS_EXTERNAL_LIGHTING || HAS_ADDRESSABLE_LEDS;
 uint8_t  tabEffects[MAX_TABS] = {0, 0, 0, 0, 0};
 uint8_t  tabRgbEffects[MAX_TABS] = {0, 0, 0, 0, 0};
 uint8_t  tonePack = 0;       // 0..4 built-in, 5..9 custom
@@ -139,10 +108,23 @@ char customToneNames[CUSTOM_TONE_PACKS][TAB_NAME_BYTES + 1] = {};
 struct TabColor { uint8_t red, green, blue; };
 const TabColor DEFAULT_TAB_COLOR = {36, 171, 255};
 TabColor tabColors[MAX_TABS];
+TabColor externalColors[MAX_TABS];
 uint8_t  shownRgbTab = 0xFF;
 bool     rgbDirty = true;
 uint32_t buzzerStopAt  = 0;
 uint16_t buzzerDuty = 0;
+bool buzzerVolumeBell = false;
+uint32_t buzzerBellStarted = 0;
+// The Clock gates a 40 kHz carrier with its 1568 Hz note. RP2040 PWM
+// supplies the carrier; a repeating timer gates it without blocking the loop.
+repeating_timer_t bellGateTimer;
+volatile bool bellGateActive = false;
+volatile bool bellGateHigh = false;
+volatile uint16_t bellCarrierDuty = 0;
+volatile uint32_t bellStartedUs = 0;
+uint16_t bellEnvelopeDuty[450];
+#include "ClockBellEnvelope.h"
+bool bellTimerAllocated = false;
 
 #define HOLD_THRESHOLD_MS 600
 
@@ -153,6 +135,7 @@ struct HoldBtnState {
   bool     lastRaw;
   bool     stableState;
   uint32_t lastDebounce;
+  uint8_t pressTab;
 };
 
 HoldBtnState btnKnob = {false, false, 0, HIGH, HIGH, 0};
@@ -163,9 +146,9 @@ int16_t  fadeBrightness = 0;
 int8_t   fadeDir        = 1;
 bool     blinkState     = false;
 
-// ───────────────────────────────────────────────
-// NAME LOOKUP TABLES (pentru protocolul serial)
-// ───────────────────────────────────────────────
+// ----------------------------------------------------------------------------
+// SERIAL PROTOCOL NAME TABLES
+// ----------------------------------------------------------------------------
 struct NameVal8  { const char* name; uint8_t  val; };
 struct NameVal16 { const char* name; uint16_t val; };
 
@@ -257,13 +240,22 @@ const PresetDef PRESETS[] = {
 };
 const uint8_t PRESETS_COUNT = sizeof(PRESETS) / sizeof(PRESETS[0]);
 
-// ───────────────────────────────────────────────
-// DEFAULT CONFIG (comportamentul din V2.ino)
-// ───────────────────────────────────────────────
+// ----------------------------------------------------------------------------
+// FACTORY DEFAULTS
+// ----------------------------------------------------------------------------
+void normalizeLightingMode() {
+  if (!HAS_EXTERNAL_LIGHTING && !HAS_ADDRESSABLE_LEDS) lightingEnabled = false;
+  if (!HAS_ADDRESSABLE_LEDS) ledOutputMode = 2;
+  else if (!HAS_EXTERNAL_LIGHTING) ledOutputMode = 1;
+}
+
 void loadDefaults() {
   for (uint8_t tab = 0; tab < MAX_TABS; tab++)
     for (uint8_t slot = 0; slot < SLOT_COUNT; slot++)
       tabActions[tab][slot] = {ACT_NONE, 0, 0, 0, 0};
+  for (uint8_t tab = 0; tab < MAX_TABS; tab++)
+    for (uint8_t slot = 0; slot < HOLD_SLOTS; slot++)
+      tabHoldActions[tab][slot] = {(uint8_t)((slot == SLOT_B7 || (slot == SLOT_KNOB && OCTOGLOW_MACRO_HAS_ENCODER)) ? ACT_SYSTEM : ACT_NONE), 0, 0, 0, 0};
   tabCount = 1;
   activeTab = 0;
   actions[SLOT_B1] = {ACT_MEDIA, 0, 0, 0, HID_USAGE_CONSUMER_SCAN_PREVIOUS_TRACK};
@@ -279,8 +271,8 @@ void loadDefaults() {
   actions[SLOT_ENC_CCW] = {ACT_MEDIA, 0, 0, 0, HID_USAGE_CONSUMER_VOLUME_DECREMENT};
 #endif
   ledEffect = 0;
-  ledOutputMode = 0;
-  lightingEnabled = true;
+  ledOutputMode = DEFAULT_LIGHTING_MODE;
+  lightingEnabled = HAS_EXTERNAL_LIGHTING || HAS_ADDRESSABLE_LEDS;
   tonePack = 0;
   ledBrightness = 100;
   rgbBrightness = 100;
@@ -295,18 +287,18 @@ void loadDefaults() {
   for (uint8_t pack = 0; pack < CUSTOM_TONE_PACKS; pack++)
     for (uint8_t event = 0; event < TONE_EVENTS; event++)
       customTones[pack][event] = 0;
-  for (uint8_t tab = 0; tab < MAX_TABS; tab++) tabColors[tab] = DEFAULT_TAB_COLOR;
+  for (uint8_t tab = 0; tab < MAX_TABS; tab++) tabColors[tab] = externalColors[tab] = DEFAULT_TAB_COLOR;
   rgbDirty = true;
   buzzerEnabled = true;
   buzzerVolume = 100;
 }
 
-// ───────────────────────────────────────────────
+// ----------------------------------------------------------------------------
 // EEPROM PERSISTENCE
-// ───────────────────────────────────────────────
+// ----------------------------------------------------------------------------
 #define EEPROM_SIZE       1024
 #define EEPROM_MAGIC      0xC2
-#define EEPROM_VERSION    8
+#define EEPROM_VERSION    10
 #define EEPROM_ADDR_MAGIC   0
 #define EEPROM_ADDR_VER     1
 #define EEPROM_ADDR_LED     2
@@ -329,7 +321,9 @@ void loadDefaults() {
 #define EEPROM_ADDR_TONE_NAMES (EEPROM_ADDR_TAB_NAMES + MAX_TABS * TAB_NAME_BYTES)
 #define EEPROM_ADDR_RGB_BRIGHTNESS (EEPROM_ADDR_TONE_NAMES + CUSTOM_TONE_PACKS * TAB_NAME_BYTES)
 #define EEPROM_ADDR_RGB_EFFECTS (EEPROM_ADDR_RGB_BRIGHTNESS + 1)
-#if EEPROM_ADDR_RGB_EFFECTS + MAX_TABS > EEPROM_SIZE
+#define EEPROM_ADDR_HOLD_ACTIONS (EEPROM_ADDR_RGB_EFFECTS + MAX_TABS)
+#define EEPROM_ADDR_EXTERNAL_COLORS (EEPROM_ADDR_HOLD_ACTIONS + MAX_TABS * HOLD_SLOTS * ACTION_BYTES)
+#if EEPROM_ADDR_EXTERNAL_COLORS + MAX_TABS * 3 > EEPROM_SIZE
 #error Macro configuration exceeds the EEPROM reservation
 #endif
 
@@ -382,7 +376,9 @@ bool configTransaction = false;
 uint32_t configTransactionAt = 0;
 bool lastConfigSaveSucceeded = true;
 void saveConfig() {
+  normalizeLightingMode();
   if (configTransaction) return;
+  for(uint8_t i=0;i<MAX_TABS;i++){int a=EEPROM_ADDR_EXTERNAL_COLORS+i*3;EEPROM.write(a,externalColors[i].red);EEPROM.write(a+1,externalColors[i].green);EEPROM.write(a+2,externalColors[i].blue);}
   EEPROM.write(EEPROM_ADDR_MAGIC, EEPROM_MAGIC);
   EEPROM.write(EEPROM_ADDR_VER, EEPROM_VERSION);
   EEPROM.write(EEPROM_ADDR_LED, ledEffect);
@@ -423,6 +419,9 @@ void saveConfig() {
   for (uint8_t pack = 0; pack < CUSTOM_TONE_PACKS; pack++)
     for (uint8_t i = 0; i < TAB_NAME_BYTES; i++)
       EEPROM.write(EEPROM_ADDR_TONE_NAMES + pack * TAB_NAME_BYTES + i, customToneNames[pack][i]);
+  for (uint8_t tab = 0; tab < MAX_TABS; tab++)
+    for (uint8_t slot = 0; slot < HOLD_SLOTS; slot++)
+      writeActionToEEPROM(EEPROM_ADDR_HOLD_ACTIONS + (tab * HOLD_SLOTS + slot) * ACTION_BYTES, tabHoldActions[tab][slot]);
   lastConfigSaveSucceeded = EEPROM.commit();
   sliderSavePending = false;
 }
@@ -524,12 +523,22 @@ void loadConfig() {
       if (used) snprintf(customToneNames[pack], TAB_NAME_BYTES + 1, "Custom %u", pack + 1);
     }
   }
+  for (uint8_t tab = 0; tab < MAX_TABS; tab++)
+    for (uint8_t slot = 0; slot < HOLD_SLOTS; slot++) {
+      ButtonAction &action = tabHoldActions[tab][slot];
+      if (ver >= 9) action = readActionFromEEPROM(EEPROM_ADDR_HOLD_ACTIONS + (tab * HOLD_SLOTS + slot) * ACTION_BYTES);
+      else action = {(uint8_t)((slot == SLOT_B7 || (slot == SLOT_KNOB && OCTOGLOW_MACRO_HAS_ENCODER)) ? ACT_SYSTEM : ACT_NONE), 0, 0, 0, 0};
+      if (action.type > ACT_SYSTEM || (action.type == ACT_SYSTEM && slot != SLOT_B7 && (slot != SLOT_KNOB || !OCTOGLOW_MACRO_HAS_ENCODER)))
+        action = {ACT_NONE, 0, 0, 0, 0};
+    }
+  normalizeLightingMode();
+  for(uint8_t i=0;i<MAX_TABS;i++){int a=EEPROM_ADDR_EXTERNAL_COLORS+i*3;externalColors[i]=ver>=10?TabColor{EEPROM.read(a),EEPROM.read(a+1),EEPROM.read(a+2)}:tabColors[i];}
   if (ver < EEPROM_VERSION) saveConfig(); // retain mappings, tones and identities
 }
 
-// ───────────────────────────────────────────────
+// ----------------------------------------------------------------------------
 // ENCODER (quadrature decode)
-// ───────────────────────────────────────────────
+// ----------------------------------------------------------------------------
 const int8_t ENC_TABLE[16] = {
    0, -1,  1,  0,
    1,  0,  0, -1,
@@ -540,10 +549,35 @@ const int8_t ENC_TABLE[16] = {
 uint8_t encState = 0;
 int8_t  encAccum = 0;
 
-// ───────────────────────────────────────────────
+// ----------------------------------------------------------------------------
 // BUZZER TONES
-// ───────────────────────────────────────────────
+// ----------------------------------------------------------------------------
+bool volumeBellGateCallback(repeating_timer_t*) {
+  if (!bellGateActive) return false;
+  const uint32_t elapsed = (uint32_t)(micros() - bellStartedUs);
+  if (elapsed >= 450000UL) {
+    pwm_set_gpio_level(PIN_BUZZER, 0);
+    bellGateActive = false;
+    return false;
+  }
+  // The envelope and note duration are independent of display / USB workload.
+  // No floating point, allocation or serial I/O occurs in the timer interrupt.
+  bellCarrierDuty = bellEnvelopeDuty[elapsed / 1000];
+  bellGateHigh = !bellGateHigh;
+  pwm_set_gpio_level(PIN_BUZZER, bellGateHigh ? bellCarrierDuty : 0);
+  return true;
+}
+
+void stopVolumeBellTimer() {
+  bellGateActive = false;
+  if (bellTimerAllocated) {
+    cancel_repeating_timer(&bellGateTimer);
+    bellTimerAllocated = false;
+  }
+}
+
 void stopBuzzer() {
+  stopVolumeBellTimer();
   pwm_set_gpio_level(PIN_BUZZER, 0);
   // Disabling a running PWM can otherwise leave the pin high mid-cycle.
   gpio_set_function(PIN_BUZZER, GPIO_FUNC_SIO);
@@ -551,9 +585,12 @@ void stopBuzzer() {
   pwm_set_enabled(pwm_gpio_to_slice_num(PIN_BUZZER), false);
   buzzerStopAt = 0;
   buzzerDuty = 0;
+  buzzerVolumeBell = false;
 }
 
 void beep(uint16_t freq, uint16_t durationMs) {
+  stopVolumeBellTimer();
+  buzzerVolumeBell = false;
   if (!buzzerEnabled || buzzerVolume == 0 || freq == 0) { stopBuzzer(); return; }
   // Continuous hardware PWM: never chop the carrier at an audible 125 Hz.
   // Fundamental amplitude is proportional to sin(pi*duty). This curve keeps
@@ -571,12 +608,48 @@ void beep(uint16_t freq, uint16_t durationMs) {
   buzzerStopAt = millis() + durationMs;
 }
 
+void playVolumeBell() {
+  stopBuzzer();
+  if (!buzzerEnabled || buzzerVolume == 0) return;
+  constexpr uint16_t carrierWrap = 1999;
+  pwm_config settings = pwm_get_default_config();
+  pwm_config_set_wrap(&settings, carrierWrap);
+  pwm_config_set_clkdiv(&settings, (float)clock_get_hz(clk_sys) / (40000.0f * (carrierWrap + 1)));
+  gpio_set_function(PIN_BUZZER, GPIO_FUNC_PWM);
+  pwm_init(pwm_gpio_to_slice_num(PIN_BUZZER), &settings, true);
+  const float volume = buzzerVolume / 100.0f;
+  for (int ms = 0; ms < 450; ++ms)
+    bellEnvelopeDuty[ms] = (uint16_t)constrain((int)roundf(clockBellEnvelope[ms] * volume * volume), 4, 1960);
+  bellCarrierDuty = bellEnvelopeDuty[0];
+  bellStartedUs = micros();
+  bellGateHigh = true;
+  pwm_set_gpio_level(PIN_BUZZER, bellCarrierDuty);
+  buzzerBellStarted = millis();
+  buzzerStopAt = buzzerBellStarted + 450;
+  buzzerVolumeBell = true;
+  bellGateActive = true;
+  // Half period of 1568 Hz is 318.88 us.
+  bellTimerAllocated = add_repeating_timer_us(-319, volumeBellGateCallback, nullptr, &bellGateTimer);
+  if (!bellTimerAllocated) {
+    bellGateActive = false;
+    beep(1568, 450); // Fallback remains usable if no timer is available.
+    buzzerVolumeBell = buzzerStopAt != 0;
+    buzzerBellStarted = millis();
+  }
+}
+
 void updateBuzzer() {
   if (!buzzerStopAt) return;
   if ((int32_t)(millis() - buzzerStopAt) >= 0 || !buzzerEnabled || buzzerVolume == 0) {
     stopBuzzer(); return;
   }
-  // PWM runs autonomously between start and stop, independent of loop timing.
+  // Match Clock's 1568 Hz / 450 ms bell envelope without blocking input scanning.
+  if (buzzerVolumeBell) {
+    float envelope = expf(-1.8f * min(1.0f, (millis() - buzzerBellStarted) / 450.0f));
+    float amplitude = (buzzerVolume / 100.0f) * (buzzerVolume / 100.0f) * envelope;
+    if (!bellTimerAllocated)
+      pwm_set_gpio_level(PIN_BUZZER, max(1, (int)roundf(4096 * asinf(amplitude) / PI)));
+  }
 }
 uint16_t toneFrequency(uint8_t event) {
   if (event >= TONE_EVENTS) return 0;
@@ -607,9 +680,9 @@ void playTone(uint8_t event) {
 }
 void beepToggle(bool on) { if (on) beep(1800, 60); else beep(400, 80); }
 
-// ───────────────────────────────────────────────
+// ----------------------------------------------------------------------------
 // HID SEND HELPERS
-// ───────────────────────────────────────────────
+// ----------------------------------------------------------------------------
 void sendConsumer(uint16_t usage) {
   if (!usb_hid.ready() || usage == 0) return;
   usb_hid.sendReport16(2, usage);
@@ -617,12 +690,22 @@ void sendConsumer(uint16_t usage) {
   usb_hid.sendReport16(2, 0);
 }
 
-void executeAction(uint8_t slot) {
-  if (slot >= SLOT_COUNT) return;
-  const ButtonAction &a = actions[slot];
+void executeAction(uint8_t slot, bool hold = false, uint8_t requestedTab = 255) {
+  if (slot >= SLOT_COUNT || (hold && slot >= HOLD_SLOTS)) return;
+  const uint8_t actionTab = requestedTab < tabCount ? requestedTab : activeTab;
+  const ButtonAction &a = hold ? tabHoldActions[actionTab][slot] : tabActions[actionTab][slot];
+  if (hold && a.type == ACT_SYSTEM) {
+    if (slot == SLOT_B7) cycleLedEffect();
+    else if (slot == SLOT_KNOB && OCTOGLOW_MACRO_HAS_ENCODER) {
+      buzzerEnabled = !buzzerEnabled;
+      saveConfig();
+      beepToggle(buzzerEnabled);
+    }
+    return;
+  }
   if (Serial) {
     Serial.print(F("EVENT "));
-    Serial.print(activeTab + 1);
+    Serial.print(actionTab + 1);
     Serial.print(' ');
     Serial.print(SLOT_NAMES[slot]);
     if (a.type == ACT_APP) {
@@ -633,7 +716,7 @@ void executeAction(uint8_t slot) {
   }
   if (a.type == ACT_KEY) {
     if (!usb_hid.ready()) return;
-    if (a.modifiers == 0 && a.key1 == 0 && a.key2 == 0) return; // slot gol
+    if (a.modifiers == 0 && a.key1 == 0 && a.key2 == 0) return; // Empty slot
     uint8_t keycodes[6] = {a.key1, a.key2, 0, 0, 0, 0};
     usb_hid.keyboardReport(1, a.modifiers, keycodes);
     delay(10);
@@ -672,9 +755,9 @@ void pollEncoder() {
   }
 }
 
-// ───────────────────────────────────────────────
+// ----------------------------------------------------------------------------
 // LED EFFECT
-// ───────────────────────────────────────────────
+// ----------------------------------------------------------------------------
 uint8_t effectBrightness = 255;
 uint8_t rgbEffectBrightness = 255;
 uint8_t lastRgbBrightness = 0xFF;
@@ -691,28 +774,44 @@ uint8_t lightingEffectLevel(uint8_t effect, uint32_t now) {
     default: return 255;
   }
 }
+void updateRgb5v(uint8_t level) {
+#if HAS_RGB5V
+  const TabColor &color = externalColors[activeTab];
+  const uint8_t red = (uint16_t)color.red * level / 255;
+  const uint8_t green = (uint16_t)color.green * level / 255;
+  const uint8_t blue = (uint16_t)color.blue * level / 255;
+  analogWrite(PIN_RGB5V_RED, RGB5V_ACTIVE_LOW ? 255 - red : red);
+  analogWrite(PIN_RGB5V_GREEN, RGB5V_ACTIVE_LOW ? 255 - green : green);
+  analogWrite(PIN_RGB5V_BLUE, RGB5V_ACTIVE_LOW ? 255 - blue : blue);
+#endif
+}
+
 void updateLed() {
   const uint32_t now = millis();
   if (now - lastLedUpdate < 25 && !rgbDirty) return;
   lastLedUpdate = now;
   effectBrightness = lightingEffectLevel(tabEffects[activeTab], now);
   rgbEffectBrightness = lightingEffectLevel(tabRgbEffects[activeTab], now);
-  analogWrite(PIN_LED, lightingEnabled && ledOutputMode != 1
-      ? (uint16_t)effectBrightness * ledBrightness / 100 : 0);
+  const uint8_t level = lightingEnabled && ledOutputMode != 1 ? (uint16_t)effectBrightness * ledBrightness / 100 : 0;
+#if HAS_SINGLE_LED_ILLUMINATION
+  analogWrite(PIN_LED, SINGLE_LED_ACTIVE_LOW ? 255 - level : level);
+#endif
+  updateRgb5v(level);
 }
 
 void updateAddressableLed() {
+#if HAS_ADDRESSABLE_LEDS
   const uint8_t brightness = lightingEnabled && ledOutputMode != 2
       ? (uint16_t)rgbEffectBrightness * rgbBrightness / 100 : 0;
   if (!rgbDirty && shownRgbTab == activeTab && lastRgbBrightness == brightness) return;
   const TabColor &color = tabColors[activeTab];
-  tabPixel.setPixelColor(0, tabPixel.Color(
-    (uint16_t)color.red * brightness / 255,
-    (uint16_t)color.green * brightness / 255,
-    (uint16_t)color.blue * brightness / 255));
+  for (uint16_t pixel = 0; pixel < ADDRESSABLE_LED_COUNT; pixel++)
+    tabPixel.setPixelColor(pixel, tabPixel.Color((uint16_t)color.red * brightness / 255,
+      (uint16_t)color.green * brightness / 255, (uint16_t)color.blue * brightness / 255));
   tabPixel.show();
   shownRgbTab = activeTab;
   lastRgbBrightness = brightness;
+#endif
   rgbDirty = false;
 }
 
@@ -726,9 +825,9 @@ void cycleLedEffect() {
   rgbDirty = true;
 }
 
-// ───────────────────────────────────────────────
-// SIMPLE BUTTONS (b1..b6, fara hold)
-// ───────────────────────────────────────────────
+// ----------------------------------------------------------------------------
+// BUTTON PRESS AND HOLD HANDLING
+// ----------------------------------------------------------------------------
 struct SimpleBtn {
   uint8_t  pin;
   uint8_t  slot;
@@ -737,6 +836,8 @@ struct SimpleBtn {
   bool     triggered;
   uint32_t pressedAt;
   bool     holdTonePlayed;
+  uint8_t  pressTab;
+  bool     deferredPress;
 };
 
 #define NUM_SIMPLE_BTNS (OCTOGLOW_MACRO_HAS_ENCODER ? 6 : 7)
@@ -752,6 +853,12 @@ SimpleBtn simpleBtns[NUM_SIMPLE_BTNS] = {
 #endif
 };
 
+void reportKeyState(){
+ static uint8_t previous=255;static uint32_t sent=0;
+ uint8_t mask=(btnKnob.pressed?(1<<SLOT_KNOB):0)|(btnB7.pressed?(1<<SLOT_B7):0);
+ for(uint8_t i=0;i<NUM_SIMPLE_BTNS;i++)if(simpleBtns[i].triggered)mask|=1<<simpleBtns[i].slot;
+ if(Serial&&(mask!=previous||millis()-sent>=250)){Serial.print(F("KEYSTATE "));Serial.println(mask);previous=mask;sent=millis();}
+}
 void pollSimpleButtons() {
   uint32_t now = millis();
   for (uint8_t i = 0; i < NUM_SIMPLE_BTNS; i++) {
@@ -764,26 +871,34 @@ void pollSimpleButtons() {
       if (cur == LOW && !simpleBtns[i].triggered) {
         simpleBtns[i].triggered = true;
         simpleBtns[i].pressedAt = now;
+        simpleBtns[i].pressTab = activeTab;
+        simpleBtns[i].deferredPress = tabHoldActions[activeTab][simpleBtns[i].slot].type != ACT_NONE;
         simpleBtns[i].holdTonePlayed = false;
         playTone(simpleBtns[i].slot == SLOT_KNOB ? 14 : simpleBtns[i].slot);
-        executeAction(simpleBtns[i].slot);
+        // If a hold action exists, decide on release to avoid firing both.
+        if (!simpleBtns[i].deferredPress)
+          executeAction(simpleBtns[i].slot, false, simpleBtns[i].pressTab);
       }
-      if (simpleBtns[i].slot != SLOT_KNOB && cur == LOW && simpleBtns[i].triggered && !simpleBtns[i].holdTonePlayed &&
+      if (cur == LOW && simpleBtns[i].triggered && !simpleBtns[i].holdTonePlayed &&
           now - simpleBtns[i].pressedAt >= HOLD_THRESHOLD_MS) {
         simpleBtns[i].holdTonePlayed = true;
-        playTone(7 + simpleBtns[i].slot);
+        playTone(simpleBtns[i].slot == SLOT_KNOB ? 14 : 7 + simpleBtns[i].slot);
+        executeAction(simpleBtns[i].slot, true, simpleBtns[i].pressTab);
       }
       if (cur == HIGH) {
+        if (simpleBtns[i].triggered && !simpleBtns[i].holdTonePlayed &&
+            simpleBtns[i].deferredPress)
+          executeAction(simpleBtns[i].slot, false, simpleBtns[i].pressTab);
         simpleBtns[i].triggered = false;
       }
     }
   }
 }
 
-// ───────────────────────────────────────────────
-// HOLD BUTTONS (b7 si knob) - press configurabil,
-// hold ramane functie de sistem fixa (ca in V2)
-// ───────────────────────────────────────────────
+// ----------------------------------------------------------------------------
+// ENCODER AND SYSTEM HOLD HANDLING
+// Hold actions are configurable; the system action preserves legacy behavior.
+// ----------------------------------------------------------------------------
 void pollHoldButton(uint8_t pin, HoldBtnState &s, void (*onPress)(), void (*onHold)()) {
   bool raw = digitalRead(pin);
   uint32_t now = millis();
@@ -800,6 +915,7 @@ void pollHoldButton(uint8_t pin, HoldBtnState &s, void (*onPress)(), void (*onHo
     s.pressed   = true;
     s.holdFired = false;
     s.pressTime = now;
+    s.pressTab = activeTab;
   }
   if (s.pressed && !s.holdFired && (now - s.pressTime) >= HOLD_THRESHOLD_MS) {
     s.holdFired = true;
@@ -812,19 +928,15 @@ void pollHoldButton(uint8_t pin, HoldBtnState &s, void (*onPress)(), void (*onHo
   s.stableState = cur;
 }
 
-void onKnobPress() { playTone(14); executeAction(SLOT_KNOB); }
-void onKnobHold()  {
-  buzzerEnabled = !buzzerEnabled;
-  saveConfig();
-  beepToggle(buzzerEnabled);
-}
+void onKnobPress() { playTone(14); executeAction(SLOT_KNOB, false, btnKnob.pressTab); }
+void onKnobHold() { executeAction(SLOT_KNOB, true, btnKnob.pressTab); }
 
-void onB7Press() { playTone(6); executeAction(SLOT_B7); }
-void onB7Hold()  { playTone(13); cycleLedEffect(); }
+void onB7Press() { playTone(6); executeAction(SLOT_B7, false, btnB7.pressTab); }
+void onB7Hold()  { playTone(13); executeAction(SLOT_B7, true, btnB7.pressTab); }
 
-// ───────────────────────────────────────────────
+// ----------------------------------------------------------------------------
 // SERIAL COMMAND INTERFACE
-// ───────────────────────────────────────────────
+// ----------------------------------------------------------------------------
 bool ieq(const char* a, const char* b) {
   while (*a && *b) {
     if (toupper((unsigned char)*a) != toupper((unsigned char)*b)) return false;
@@ -855,7 +967,7 @@ int findPreset(const char* name) {
   return -1;
 }
 
-// "CTRL,SHIFT" / "CTRL+SHIFT" / "NONE" -> bitmask; intoarce false daca un nume nu exista
+// "CTRL,SHIFT" / "CTRL+SHIFT" / "NONE" -> modifier bitmask; returns false for unknown names.
 bool parseModifiers(char* tok, uint8_t &out) {
   out = 0;
   if (ieq(tok, "NONE") || tok[0] == 0) return true;
@@ -978,7 +1090,7 @@ void cmdHelp() {
   Serial.println(F("  RGBBRIGHT|EXTBRIGHT <0..100>        - separate output brightness"));
   Serial.println(F("  RGBFX|EXTFX <tab 1..5> <0..7>       - separate per-tab effects"));
   Serial.println(F("  RGBFXALL|EXTFXALL <0..7>            - output effect on all tabs"));
-  Serial.println(F("  DUMP / SETMAP / SETTABCOUNT / ACTIVE - protocol Octoglow Connect 12"));
+  Serial.println(F("  DUMP / SETMAP / SETTABCOUNT / ACTIVE - protocol Octoglow Connect 13"));
   Serial.println(F("  BEGINCFG / COMMITCFG / ABORTCFG     - transactional configuration restore"));
   Serial.println(F("  HELLO                               - identificare placa"));
   Serial.print(F("Sloturi: "));
@@ -1006,7 +1118,8 @@ int8_t hexNibble(char c) {
 }
 
 void dumpConfig() {
-  Serial.print(F("CFG 12 "));
+  normalizeLightingMode();
+  Serial.print(F("CFG 13 "));
   Serial.print(tabCount); Serial.print(' ');
   Serial.print(activeTab + 1); Serial.print(' ');
   Serial.print(ledEffect); Serial.print(' ');
@@ -1017,8 +1130,12 @@ void dumpConfig() {
   Serial.print(tonePack); Serial.print(' ');
   Serial.print(OCTOGLOW_MACRO_HAS_ENCODER ? 1 : 0); Serial.print(' ');
   Serial.println(ledBrightness);
+  Serial.print(F("LIGHTCAPS "));
+  Serial.print(HAS_SINGLE_LED_ILLUMINATION); Serial.print(' ');
+  Serial.print(HAS_RGB5V); Serial.print(' '); Serial.println(HAS_ADDRESSABLE_LEDS);
   Serial.print(F("RGBBRIGHT ")); Serial.println(rgbBrightness);
   for (uint8_t tab = 0; tab < MAX_TABS; tab++) {
+    Serial.print(F("EXTCOLOR ")); Serial.print(tab+1); Serial.print(' ');Serial.print(externalColors[tab].red);Serial.print(' ');Serial.print(externalColors[tab].green);Serial.print(' ');Serial.println(externalColors[tab].blue);
     Serial.print(F("COLOR ")); Serial.print(tab + 1); Serial.print(' ');
     Serial.print(tabColors[tab].red); Serial.print(' ');
     Serial.print(tabColors[tab].green); Serial.print(' ');
@@ -1068,6 +1185,15 @@ void dumpConfig() {
       Serial.print(a.key2); Serial.print(' ');
       Serial.println(a.media);
   }
+  for (uint8_t tab = 0; tab < MAX_TABS; tab++)
+    for (uint8_t slot = 0; slot < HOLD_SLOTS; slot++) {
+      const ButtonAction &a = tabHoldActions[tab][slot];
+      Serial.print(F("HOLDMAP ")); Serial.print(tab + 1); Serial.print(' ');
+      Serial.print(SLOT_NAMES[slot]); Serial.print(' ');
+      Serial.print(a.type); Serial.print(' '); Serial.print(a.modifiers); Serial.print(' ');
+      Serial.print(a.key1); Serial.print(' '); Serial.print(a.key2); Serial.print(' ');
+      Serial.println(a.media);
+    }
   Serial.println(F("END"));
 }
 
@@ -1119,11 +1245,13 @@ void handleCommand(char* line) {
     if (slot < SLOT_B1 || slot > SLOT_KNOB || tabCount >= MAX_TABS) {
       Serial.println(F("ERR choose a button; maximum 5 tabs")); return;
     }
+    for (uint8_t key = 0; key < HOLD_SLOTS; key++)
+      tabHoldActions[tabCount][key] = {(uint8_t)((key == SLOT_B7 || (key == SLOT_KNOB && OCTOGLOW_MACRO_HAS_ENCODER)) ? ACT_SYSTEM : ACT_NONE), 0, 0, 0, 0};
     ButtonAction switchAction = {ACT_TAB_NEXT, 0, 0, 0, 0};
     for (uint8_t key = 0; key < SLOT_COUNT; key++)
       tabActions[tabCount][key] = {ACT_NONE, 0, 0, 0, 0};
     for (uint8_t tab = 0; tab <= tabCount; tab++) tabActions[tab][slot] = switchAction;
-    tabColors[tabCount] = DEFAULT_TAB_COLOR;
+    tabColors[tabCount] = externalColors[tabCount] = DEFAULT_TAB_COLOR;
     tabEffects[tabCount] = tabEffects[activeTab];
     tabRgbEffects[tabCount] = tabRgbEffects[activeTab];
     tabTonePacks[tabCount] = tabTonePacks[activeTab];
@@ -1144,7 +1272,8 @@ void handleCommand(char* line) {
     for (uint8_t tab = removed; tab + 1 < tabCount; tab++) {
       for (uint8_t slot = 0; slot < SLOT_COUNT; slot++)
         tabActions[tab][slot] = tabActions[tab + 1][slot];
-      tabColors[tab] = tabColors[tab + 1];
+      memcpy(tabHoldActions[tab], tabHoldActions[tab + 1], sizeof(tabHoldActions[tab]));
+      tabColors[tab] = tabColors[tab + 1]; externalColors[tab] = externalColors[tab + 1];
       tabEffects[tab] = tabEffects[tab + 1];
       tabRgbEffects[tab] = tabRgbEffects[tab + 1];
       tabTonePacks[tab] = tabTonePacks[tab + 1];
@@ -1154,7 +1283,9 @@ void handleCommand(char* line) {
     const uint8_t last = tabCount - 1;
     for (uint8_t slot = 0; slot < SLOT_COUNT; slot++)
       tabActions[last][slot] = {ACT_NONE, 0, 0, 0, 0};
-    tabColors[last] = DEFAULT_TAB_COLOR;
+    for (uint8_t slot = 0; slot < HOLD_SLOTS; slot++)
+      tabHoldActions[last][slot] = {(uint8_t)((slot == SLOT_B7 || (slot == SLOT_KNOB && OCTOGLOW_MACRO_HAS_ENCODER)) ? ACT_SYSTEM : ACT_NONE), 0, 0, 0, 0};
+    tabColors[last] = externalColors[last] = DEFAULT_TAB_COLOR;
     tabEffects[last] = 0;
     tabRgbEffects[last] = 0;
     tabTonePacks[last] = 0;
@@ -1164,6 +1295,13 @@ void handleCommand(char* line) {
     for (uint8_t tab = 0; tab < tabCount; tab++)
       for (uint8_t slot = 0; slot < SLOT_COUNT; slot++) {
         ButtonAction &action = tabActions[tab][slot];
+        if (action.type != ACT_TAB_GOTO) continue;
+        if (action.key1 == requested) action = {ACT_TAB_NEXT, 0, 0, 0, 0};
+        else if (action.key1 > requested) action.key1--;
+      }
+    for (uint8_t tab = 0; tab < tabCount; tab++)
+      for (uint8_t slot = 0; slot < HOLD_SLOTS; slot++) {
+        ButtonAction &action = tabHoldActions[tab][slot];
         if (action.type != ACT_TAB_GOTO) continue;
         if (action.key1 == requested) action = {ACT_TAB_NEXT, 0, 0, 0, 0};
         else if (action.key1 > requested) action.key1--;
@@ -1188,7 +1326,10 @@ void handleCommand(char* line) {
       const uint8_t target = to - 1;
       ButtonAction movedActions[SLOT_COUNT];
       memcpy(movedActions, tabActions[source], sizeof(movedActions));
+      ButtonAction movedHold[HOLD_SLOTS];
+      memcpy(movedHold, tabHoldActions[source], sizeof(movedHold));
       const TabColor movedColor = tabColors[source];
+      const TabColor movedExternalColor = externalColors[source];
       const uint8_t movedEffect = tabEffects[source];
       const uint8_t movedRgbEffect = tabRgbEffects[source];
       const uint8_t movedTone = tabTonePacks[source];
@@ -1199,7 +1340,8 @@ void handleCommand(char* line) {
       for (int8_t position = source; position != target; position += step) {
         const uint8_t next = position + step;
         memcpy(tabActions[position], tabActions[next], sizeof(movedActions));
-        tabColors[position] = tabColors[next];
+        memcpy(tabHoldActions[position], tabHoldActions[next], sizeof(movedHold));
+        tabColors[position] = tabColors[next]; externalColors[position] = externalColors[next];
         tabEffects[position] = tabEffects[next];
         tabRgbEffects[position] = tabRgbEffects[next];
         tabTonePacks[position] = tabTonePacks[next];
@@ -1207,7 +1349,8 @@ void handleCommand(char* line) {
         memcpy(tabNames[position], tabNames[next], sizeof(movedName));
       }
       memcpy(tabActions[target], movedActions, sizeof(movedActions));
-      tabColors[target] = movedColor;
+      memcpy(tabHoldActions[target], movedHold, sizeof(movedHold));
+      tabColors[target] = movedColor; externalColors[target] = movedExternalColor;
       tabEffects[target] = movedEffect;
       tabRgbEffects[target] = movedRgbEffect;
       tabTonePacks[target] = movedTone;
@@ -1217,6 +1360,14 @@ void handleCommand(char* line) {
       for (uint8_t tab = 0; tab < tabCount; tab++)
         for (uint8_t slot = 0; slot < SLOT_COUNT; slot++) {
           ButtonAction &action = tabActions[tab][slot];
+          if (action.type != ACT_TAB_GOTO || action.key1 < 1 || action.key1 > tabCount) continue;
+          if (action.key1 == from) action.key1 = to;
+          else if (from < to && action.key1 > from && action.key1 <= to) action.key1--;
+          else if (from > to && action.key1 >= to && action.key1 < from) action.key1++;
+        }
+      for (uint8_t tab = 0; tab < tabCount; tab++)
+        for (uint8_t slot = 0; slot < HOLD_SLOTS; slot++) {
+          ButtonAction &action = tabHoldActions[tab][slot];
           if (action.type != ACT_TAB_GOTO || action.key1 < 1 || action.key1 > tabCount) continue;
           if (action.key1 == from) action.key1 = to;
           else if (from < to && action.key1 > from && action.key1 <= to) action.key1--;
@@ -1255,6 +1406,22 @@ void handleCommand(char* line) {
     Serial.println(F("OK"));
     return;
   }
+  if (ieq(tokens[0], "SETHOLD")) {
+    uint16_t tab, type, modifiers, key1, key2, value;
+    int slot = ntok >= 3 ? findSlot(tokens[2]) : -1;
+    if (ntok != 8 || !parseUnsigned(tokens[1], tab) || tab < 1 || tab > MAX_TABS || slot < 0 || slot >= HOLD_SLOTS ||
+        !parseUnsigned(tokens[3], type) || type > ACT_SYSTEM ||
+        (type == ACT_SYSTEM && slot != SLOT_B7 && (slot != SLOT_KNOB || !OCTOGLOW_MACRO_HAS_ENCODER)) ||
+        !parseUnsigned(tokens[4], modifiers) || modifiers > 255 ||
+        !parseUnsigned(tokens[5], key1) || key1 > 255 ||
+        !parseUnsigned(tokens[6], key2) || key2 > 255 || !parseUnsigned(tokens[7], value) ||
+        (type == ACT_TAB_GOTO && (key1 < 1 || key1 > tabCount)) ||
+        (type == ACT_SCROLL && key1 != 1 && key1 != 2) || (type == ACT_APP && value == 0)) {
+      Serial.println(F("ERR invalid hold mapping")); return;
+    }
+    tabHoldActions[tab - 1][slot] = {(uint8_t)type, (uint8_t)modifiers, (uint8_t)key1, (uint8_t)key2, value};
+    Serial.println(F("OK")); return;
+  }
   if (ieq(tokens[0], "SETMAP")) {
     uint16_t tab, type, modifiers, key1, key2, value;
     int slot = ntok >= 3 ? findSlot(tokens[2]) : -1;
@@ -1279,7 +1446,11 @@ void handleCommand(char* line) {
   if (ieq(tokens[0], "KEYS")) { cmdKeys(); return; }
   if (ieq(tokens[0], "MEDIAS")) { cmdMedias(); return; }
   if (ieq(tokens[0], "PRESETS")) { cmdPresets(); return; }
-  if (ieq(tokens[0], "SAVE")) { saveConfig(); Serial.println(F("OK SAVED")); return; }
+  if (ieq(tokens[0], "SAVE")) {
+    saveConfig();
+    Serial.println(lastConfigSaveSucceeded ? F("OK SAVED") : F("ERR EEPROM commit failed"));
+    return;
+  }
 
   if (ieq(tokens[0], "RESET")) {
     loadDefaults();
@@ -1305,7 +1476,7 @@ void handleCommand(char* line) {
     buzzerVolume = (uint8_t)volume;
     if (buzzerVolume == 0) stopBuzzer();
     scheduleSliderSave();
-    beep(1047, 85);
+    playVolumeBell();
     Serial.println(F("OK"));
     return;
   }
@@ -1471,11 +1642,13 @@ void handleCommand(char* line) {
     saveConfig(); Serial.println(F("OK")); return;
   }
   if (ieq(tokens[0], "TESTTONE")) {
-    uint16_t freq;
-    if (ntok != 2 || !parseUnsigned(tokens[1], freq) || freq > 8000) {
-      Serial.println(F("ERR TESTTONE <0..8000>")); return;
+    uint16_t freq, event = 0;
+    if ((ntok != 2 && ntok != 3) || !parseUnsigned(tokens[1], freq) || freq > 8000 ||
+        (ntok == 3 && (!parseUnsigned(tokens[2], event) || event >= TONE_EVENTS))) {
+      Serial.println(F("ERR TESTTONE <0..8000> [event]")); return;
     }
-    beep(freq, 180); // No EEPROM write; respect global mute and volume.
+    // Use exactly the duration of the corresponding physical event.
+    beep(freq, event == 17 ? 100 : event >= 7 && event <= 13 ? 65 : 38);
     Serial.println(F("OK")); return;
   }
   if (ieq(tokens[0], "LIGHTOUTPUT")) {
@@ -1512,7 +1685,7 @@ void handleCommand(char* line) {
     saveConfig(); Serial.println(F("OK")); return;
   }
 
-  if (ieq(tokens[0], "TABRGB")) {
+  if (ieq(tokens[0], "TABRGB") || ieq(tokens[0], "EXTRGB")) {
     uint16_t tab, red, green, blue;
     if (ntok != 5 || !parseUnsigned(tokens[1], tab) || tab < 1 || tab > MAX_TABS ||
         !parseUnsigned(tokens[2], red) || red > 255 ||
@@ -1520,7 +1693,8 @@ void handleCommand(char* line) {
         !parseUnsigned(tokens[4], blue) || blue > 255) {
       Serial.println(F("ERR tab color must be: TABRGB <1..5> <0..255> <0..255> <0..255>")); return;
     }
-    tabColors[tab - 1] = {(uint8_t)red, (uint8_t)green, (uint8_t)blue};
+    if(ieq(tokens[0], "EXTRGB")) externalColors[tab-1] = {(uint8_t)red,(uint8_t)green,(uint8_t)blue};
+    else tabColors[tab - 1] = {(uint8_t)red, (uint8_t)green, (uint8_t)blue};
     if (activeTab == tab - 1) rgbDirty = true;
     saveConfig();
     Serial.println(F("OK"));
@@ -1608,9 +1782,9 @@ void pollSerial() {
   }
 }
 
-// ───────────────────────────────────────────────
+// ----------------------------------------------------------------------------
 // SETUP
-// ───────────────────────────────────────────────
+// ----------------------------------------------------------------------------
 void setup() {
   TinyUSBDevice.setManufacturerDescriptor("Adrian");
   TinyUSBDevice.setProductDescriptor("Octoglow Macro");
@@ -1625,11 +1799,20 @@ void setup() {
 
   pinMode(PIN_BUZZER, OUTPUT);
   digitalWrite(PIN_BUZZER, LOW);
+  normalizeLightingMode();
+  analogWriteRange(255);
+#if HAS_SINGLE_LED_ILLUMINATION
   pinMode(PIN_LED, OUTPUT);
-  tabPixel.begin();
-  tabPixel.setBrightness(72);
-  tabPixel.clear();
-  tabPixel.show();
+  digitalWrite(PIN_LED, SINGLE_LED_ACTIVE_LOW ? HIGH : LOW);
+#endif
+#if HAS_RGB5V
+  for (uint8_t pin : {PIN_RGB5V_RED, PIN_RGB5V_GREEN, PIN_RGB5V_BLUE}) {
+    pinMode(pin, OUTPUT); digitalWrite(pin, RGB5V_ACTIVE_LOW ? HIGH : LOW);
+  }
+#endif
+#if HAS_ADDRESSABLE_LEDS
+  tabPixel.begin(); tabPixel.setBrightness(72); tabPixel.clear(); tabPixel.show();
+#endif
 
   uint8_t allPins[] = {
     PIN_B1, PIN_B2, PIN_B3, PIN_B4, PIN_B5, PIN_B6, PIN_B7, PIN_KNOB_BTN,
@@ -1645,9 +1828,9 @@ void setup() {
   playTone(17);
 }
 
-// ───────────────────────────────────────────────
+// ----------------------------------------------------------------------------
 // LOOP
-// ───────────────────────────────────────────────
+// ----------------------------------------------------------------------------
 void loop() {
   if (configTransaction) {
     pollSerial();
@@ -1664,6 +1847,7 @@ void loop() {
   if (OCTOGLOW_MACRO_HAS_ENCODER)
     pollHoldButton(PIN_KNOB_BTN, btnKnob, onKnobPress, onKnobHold);
   pollHoldButton(PIN_B7, btnB7, onB7Press, onB7Hold);
+  reportKeyState();
   if (OCTOGLOW_MACRO_HAS_ENCODER) pollEncoder();
   updateLed();
   updateAddressableLed();

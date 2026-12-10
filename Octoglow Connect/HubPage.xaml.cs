@@ -203,7 +203,7 @@ public sealed partial class HubPage : Page
 
     private static string BuildDeviceDetail(DeviceDescriptor device)
     {
-        if (device.Kind == DeviceKind.Macro)
+        if (device.Kind is DeviceKind.Macro or DeviceKind.MacroCloud)
             return "USB HID";
 
         if (!string.IsNullOrWhiteSpace(device.Address))
@@ -216,6 +216,8 @@ public sealed partial class HubPage : Page
 public sealed class HubDeviceListItem
 {
     private static readonly ImageSource MacroImage = new BitmapImage(new Uri("ms-appx:///Assets/macropad-nobg.png"));
+    private static readonly ImageSource CloudImage = new BitmapImage(new Uri("ms-appx:///Assets/macro-cloud.png"));
+    private static readonly ImageSource LightImage = new BitmapImage(new Uri("ms-appx:///Assets/light-duo.png"));
     private static readonly ImageSource ClockImage = new BitmapImage(new Uri("ms-appx:///Assets/smartclock-nobg_2.png"));
 
     public HubDeviceListItem(DeviceDescriptor device, string detail)
@@ -223,11 +225,17 @@ public sealed class HubDeviceListItem
         Device = device;
         Detail = detail;
         Status = DeviceState.StatusText(device);
-        var connected = device.Kind == DeviceKind.Macro ? device.IsOnline : DeviceState.IsSignedIn(device);
+        var connected = device.Kind is DeviceKind.Macro or DeviceKind.MacroCloud or DeviceKind.LightDuo ? device.IsOnline : DeviceState.IsSignedIn(device);
         StatusGlyph = connected ? "\uF13E" : "\uF13D";
         StatusBrush = new SolidColorBrush(connected ? Colors.LimeGreen : Colors.Gray);
         ImageOpacity = device.IsOnline ? 1 : 0.58;
-        DeviceImage = device.Kind == DeviceKind.Macro ? MacroImage : ClockImage;
+        DeviceImage = device.Kind switch
+        {
+            DeviceKind.LightDuo => LightImage,
+            DeviceKind.Macro => MacroImage,
+            DeviceKind.MacroCloud => CloudImage,
+            _ => ClockImage,
+        };
     }
 
     public DeviceDescriptor Device { get; }

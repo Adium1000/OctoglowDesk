@@ -17,7 +17,32 @@ public sealed partial class MacroDevicePage : Page
     private const double MinimumSettingsHeight = 240;
     private Dictionary<string, Border>? _keysById;
     private IMacropadDevice? _subscribedDevice;
-    private double _knobAngle;
+    private MacroSerialService _serial = null!;
+    private bool IsCloud => _serial?.IsCloud == true;
+    private string DeviceTitle => IsCloud ? "Octoglow Macro Cloud" : AppStrings.Get("macro.title");
+    private string[] VisibleKeySlots => IsCloud ? (_configuration?.HasTouchSensor==true ? ["b1", "b2", "b3", "knob", "b4"] : ["b1", "b2", "b3", "knob"]) :
+        ["b1", "b2", "b3", "knob", "b4", "b5", "b6", "b7"];
+    private int _cloudOledGeneration;
+
+    private void UpdateCloudOled(string? slot = null)
+    {
+        if (!IsCloud) return;
+        RenderCloudThemePreview(slot);
+        var name = _configuration?.GetTabDisplayName(_selectedTab) ?? $"Tab {_selectedTab}";
+        CloudOledTab.Text = name;
+        CloudOledActivity.Text = slot is null ? "" : slot == "knob" ? "K1" : slot.ToUpperInvariant();
+        var generation = ++_cloudOledGeneration;
+        if (slot is not null) _ = ClearCloudOledAsync(generation);
+    }
+
+    private async Task ClearCloudOledAsync(int generation)
+    {
+        await Task.Delay(_configuration?.OledTheme == 1 ? 120 : 650);
+        if (_isLoaded && generation == _cloudOledGeneration) UpdateCloudOled();
+    }
+    private double _knobAngle = 145;
+    private Microsoft.UI.Composition.Visual? _knobVisual;
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? _knobIdleTimer;
     private double _tabsFullWidth;
     private bool _isLoaded;
     private Storyboard? _ledPreviewStoryboard;
@@ -37,25 +62,35 @@ public sealed partial class MacroDevicePage : Page
     protected override void OnNavigatedTo(NavigationEventArgs e)
     {
         base.OnNavigatedTo(e);
-        UpdateConnectionStatus();
+        if (e.Parameter is not DeviceDescriptor device) return;
+        _serial = MacroSerialBus.Get(device.Id);
+        ApplyHardwareVariant();
+        ApplyLanguage();
     }
 
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
+        if (_serial is null) return;
         _isLoaded = true;
+        _studioRetryAfter = default;
+        _knobVisual=Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.GetElementVisual(EncoderNotch);
+        _knobVisual.CenterPoint=new System.Numerics.Vector3(40,40,0);
+        _knobVisual.RotationAngleInDegrees=(float)_knobAngle;
         _keysById = new Dictionary<string, Border>
         {
             ["b1"] = KeyB1, ["b2"] = KeyB2, ["b3"] = KeyB3, ["b4"] = KeyB4,
             ["b5"] = KeyB5, ["b6"] = KeyB6, ["b7"] = KeyB7,
         };
         AppStrings.LanguageChanged += OnLanguageChanged;
-        MacropadConnectionState.Changed += OnConnectionChanged;
-        MacroSerialBus.Instance.ConnectionChanged += OnSerialConnectionChanged;
-        MacroSerialBus.Instance.StatusChanged += OnSerialStatusChanged;
-        MacroSerialBus.Instance.PhysicalInput += OnSerialInput;
-        MacroSerialBus.Instance.ActiveTabChanged += OnSerialTabChanged;
+        _serial.ConnectionChanged += OnSerialConnectionChanged;
+        _serial.StatusChanged += OnSerialStatusChanged;
+        _serial.PhysicalInput += OnSerialInput;
+        _serial.KeyStateChanged+=OnSerialKeyState;
+        _inputFrameTimer??=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(16)};
+        _inputFrameTimer.Tick+=InputFrameTick;_inputFrameTimer.Start();
+        _serial.OledFrameChanged += OnCloudBongoFrame;
+        _serial.ActiveTabChanged += OnSerialTabChanged;
         SubscribeToInput();
-        MacropadConnectionState.CheckNow();
         UpdateConnectionStatus();
         UpdateLedPreview();
         ApplyPreviewHeight();
@@ -67,17 +102,31 @@ public sealed partial class MacroDevicePage : Page
 
     private void OnUnloaded(object sender, RoutedEventArgs e)
     {
+        if (!_isLoaded) return;
         _isLoaded = false;
+        ++_studioViewGeneration;
+        _inputPulses.Clear();
+        ResetAllVisualStates();
+        _knobIdleTimer?.Stop();
+        _knobVisual?.StopAnimation("RotationAngleInDegrees");
+        _cloudEffectsTimer?.Stop();
+        _cloudTabAnimation?.Stop();
+        _knobAngle = 145;
+        if(_knobVisual is not null)_knobVisual.RotationAngleInDegrees=145;
+        _cloudDialog?.Hide();
+        ResetCloudManagerNavigation();
         CloseMacroPanel(animate: false, restoreFocus: false);
         ResetMacroNavigationMotion();
         FinishSectionResize();
         _ledPreviewStoryboard?.Stop();
         _ledPreviewStoryboard = null;
-        MacropadConnectionState.Changed -= OnConnectionChanged;
-        MacroSerialBus.Instance.ConnectionChanged -= OnSerialConnectionChanged;
-        MacroSerialBus.Instance.StatusChanged -= OnSerialStatusChanged;
-        MacroSerialBus.Instance.PhysicalInput -= OnSerialInput;
-        MacroSerialBus.Instance.ActiveTabChanged -= OnSerialTabChanged;
+        _serial.ConnectionChanged -= OnSerialConnectionChanged;
+        _serial.StatusChanged -= OnSerialStatusChanged;
+        _serial.PhysicalInput -= OnSerialInput;
+        _serial.KeyStateChanged-=OnSerialKeyState;
+        _inputFrameTimer?.Stop();if(_inputFrameTimer is not null)_inputFrameTimer.Tick-=InputFrameTick;
+        _serial.OledFrameChanged -= OnCloudBongoFrame;
+        _serial.ActiveTabChanged -= OnSerialTabChanged;
         UnsubscribeFromInput();
         AppStrings.LanguageChanged -= OnLanguageChanged;
     }
@@ -115,47 +164,40 @@ public sealed partial class MacroDevicePage : Page
         if (_isLoaded) DispatcherQueue.TryEnqueue(ApplyLanguage);
     }
 
-    private void OnConnectionChanged(object? sender, bool connected) => DispatcherQueue.TryEnqueue(() =>
-    {
-        if (!_isLoaded) return;
-        UpdateConnectionStatus();
-        if (!MacroSerialBus.Instance.IsConnected) RenderMacroSection();
-        if (connected) SubscribeToInput();
-        else ResetAllVisualStates();
-    });
-
     private void OnInputConnected(object? sender, EventArgs e) => DispatcherQueue.TryEnqueue(UpdateConnectionStatus);
     private void OnInputDisconnected(object? sender, EventArgs e) => DispatcherQueue.TryEnqueue(() =>
     {
         UpdateConnectionStatus();
-        ResetAllVisualStates();
+        if(!IsCloud && !_serial.IsConnected) ResetAllVisualStates();
     });
     private void OnDeviceKeyDown(object? sender, string buttonId) => DispatcherQueue.TryEnqueue(() =>
     {
-        if (!MacroSerialBus.Instance.IsConnected) SetKeyPressed(buttonId, true);
+        if (!IsCloud && !_serial.IsConnected && MacroSerialBus.PresentCount == 1) SetKeyPressed(buttonId, true);
     });
     private void OnDeviceKeyUp(object? sender, string buttonId) => DispatcherQueue.TryEnqueue(() =>
     {
-        if (!MacroSerialBus.Instance.IsConnected) SetKeyPressed(buttonId, false);
+        if (!IsCloud && !_serial.IsConnected && MacroSerialBus.PresentCount == 1) SetKeyPressed(buttonId, false);
     });
     private void OnDeviceKnobRotate(object? sender, int delta) => DispatcherQueue.TryEnqueue(() =>
     {
-        if (!MacroSerialBus.Instance.IsConnected) AnimateKnobRotate(delta);
+        if (!IsCloud && !_serial.IsConnected && MacroSerialBus.PresentCount == 1) AnimateKnobRotate(delta);
     });
     private void OnDeviceKnobDown(object? sender, EventArgs e) => DispatcherQueue.TryEnqueue(() =>
     {
-        if (!MacroSerialBus.Instance.IsConnected) SetKnobPressed(true);
+        if (!IsCloud && !_serial.IsConnected && MacroSerialBus.PresentCount == 1) SetKnobPressed(true);
     });
     private void OnDeviceKnobUp(object? sender, EventArgs e) => DispatcherQueue.TryEnqueue(() =>
     {
-        if (!MacroSerialBus.Instance.IsConnected) SetKnobPressed(false);
+        if (!IsCloud && !_serial.IsConnected && MacroSerialBus.PresentCount == 1) SetKnobPressed(false);
     });
 
     private void UpdateConnectionStatus()
     {
-        var serial = MacroSerialBus.Instance;
+        // The constructor applies translations before navigation supplies the device session.
+        if (_serial is null) return;
+        var serial = _serial;
         var connected = serial.IsConnected;
-        var present = MacropadConnectionState.IsConnected;
+        var present = MacroSerialBus.IsPresent(_serial.DeviceId);
         var error = serial.LastError;
         var glyph = connected ? "\uE73E" : present && error.Length > 0 ? "\uE783"
             : present ? "\uE895" : "\uE711";
@@ -183,13 +225,14 @@ public sealed partial class MacroDevicePage : Page
             : Math.Clamp(ActualHeight * 0.26, 96, 240);
         MacroPreview.Margin = ActualHeight < 700 ? new Thickness(32, 16, 32, 20)
             : new Thickness(32, 28, 32, 32);
-        var tabs = new (SelectorBarItem Item, string Label)[]
+        var tabs = new List<(SelectorBarItem Item, string Label)>
         {
             (ButtonsItem, M("Butoane", "Buttons")),
             (LedItem, M("Iluminare", "Lighting")),
             (BuzzerItem, M("Buzzer", "Buzzer")),
             (IntegrationsItem, M("Integrări", "Integrations")),
         };
+        if (IsCloud) tabs.Insert(1, (DisplayItem, M("Afișaj", "Display")));
         if (_tabsFullWidth <= 0)
         {
             foreach (var (item, label) in tabs) item.Text = label;
@@ -280,26 +323,34 @@ public sealed partial class MacroDevicePage : Page
     private void MacroInfoButton_Click(object sender, RoutedEventArgs e)
         => OpenMacroPanel(null);
 
+    private readonly HashSet<string> _pressedPreviewKeys = new();
+    private void InputFrameTick(object? sender,object e){if(_isLoaded)DrainPreviewInput();}
+    private bool _previewKnobPressed;
     private void SetKeyPressed(string buttonId, bool pressed)
     {
         if (_keysById is null || !_keysById.TryGetValue(buttonId, out var key)) return;
+        if(_pressedPreviewKeys.Contains(buttonId)==pressed)return;
         if (pressed)
         {
-            key.BorderBrush = WindowsAccentColor.GetAccentBrush();
-            key.BorderThickness = new Thickness(PressedBorderThickness);
+            _pressedPreviewKeys.Add(buttonId);
+            key.BorderBrush = new SolidColorBrush(WindowsAccentColor.GetAccentBrush().Color);
+            key.BorderThickness = new Thickness(IsCloud && ReferenceEquals(key, KeyB4) ? 2 : PressedBorderThickness);
         }
         else
         {
+            _pressedPreviewKeys.Remove(buttonId);
             key.ClearValue(Border.BorderBrushProperty);
             key.ClearValue(Border.BorderThicknessProperty);
+            ApplyKeyLighting(key);
         }
     }
 
     private void SetKnobPressed(bool pressed)
     {
+        if(_previewKnobPressed==pressed)return;_previewKnobPressed=pressed;
         if (pressed)
         {
-            EncoderBorder.BorderBrush = WindowsAccentColor.GetAccentBrush();
+            EncoderBorder.BorderBrush = new SolidColorBrush(WindowsAccentColor.GetAccentBrush().Color);
             EncoderBorder.BorderThickness = new Thickness(PressedBorderThickness);
         }
         else
@@ -309,20 +360,35 @@ public sealed partial class MacroDevicePage : Page
         }
     }
 
+    // Both Macro models use this exact compositor animation and fixed 80x80 pivot.
+    // StartingValue is the displayed angle, so interrupted gestures never jump back.
     private void AnimateKnobRotate(int delta)
     {
-        _knobAngle += delta * 25;
-        var animation = new DoubleAnimation
-        {
-            To = _knobAngle,
-            Duration = new Duration(TimeSpan.FromMilliseconds(120)),
-            EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut },
-        };
-        Storyboard.SetTarget(animation, EncoderNotchRotation);
-        Storyboard.SetTargetProperty(animation, "Angle");
-        var storyboard = new Storyboard();
-        storyboard.Children.Add(animation);
-        storyboard.Begin();
+        if(_knobVisual is null || delta==0)return;
+        if(_knobIdleTimer is null){
+            _knobIdleTimer=DispatcherQueue.CreateTimer();
+            _knobIdleTimer.Interval=TimeSpan.FromSeconds(3);_knobIdleTimer.IsRepeating=false;
+            _knobIdleTimer.Tick+=(_,_)=>{
+                _knobAngle=145+360*Math.Round((_knobAngle-145)/360);
+                RotateKnobTo(_knobAngle,260);
+            };
+        }
+        _knobIdleTimer.Stop();_knobIdleTimer.Start();
+        _knobAngle+=Math.Clamp(delta,-3,3)*25;
+        RotateKnobTo(_knobAngle,120);
+    }
+
+    private void RotateKnobTo(double angle,int milliseconds)
+    {
+        if(_knobVisual is null)return;
+        if(!MotionSettings.AnimationsEnabled){_knobVisual.StopAnimation("RotationAngleInDegrees");_knobVisual.RotationAngleInDegrees=(float)angle;return;}
+        var compositor=_knobVisual.Compositor;
+        var animation=compositor.CreateScalarKeyFrameAnimation();
+        animation.InsertExpressionKeyFrame(0,"this.StartingValue");
+        animation.InsertKeyFrame(1,(float)angle,compositor.CreateCubicBezierEasingFunction(
+            new System.Numerics.Vector2(.2f,.8f),new System.Numerics.Vector2(.2f,1)));
+        animation.Duration=TimeSpan.FromMilliseconds(milliseconds);
+        _knobVisual.StartAnimation("RotationAngleInDegrees",animation);
     }
 
     private void ResetAllVisualStates()
@@ -333,18 +399,33 @@ public sealed partial class MacroDevicePage : Page
     }
 
     // Independent saved-output previews, not physical LED telemetry.
+    private void ApplyKeyLighting(Border key)
+    {
+        if (IsCloud && ReferenceEquals(key, KeyB4)) { key.BorderThickness=new Thickness(1); return; }
+        if (!IsCloud || _configuration?.HasExternalLighting != true) return;
+        var color = _configuration.HasRgb5v ? DisplayColor(_configuration.GetExternalColor(_configuration.ActiveTab)) : Windows.UI.Color.FromArgb(255, 210, 235, 255);
+        key.BorderThickness = new Thickness(2);
+        key.BorderBrush = new SolidColorBrush(color) { Opacity = _configuration.LedBrightness / 100.0 };
+    }
+
     private void UpdateLedPreview()
     {
+        foreach (var key in new[] { KeyB1, KeyB2, KeyB3 })
+        {
+            if (_keysById?.Any(pair => ReferenceEquals(pair.Value,key) && _pressedPreviewKeys.Contains(pair.Key)) == true) continue;
+            key.ClearValue(Border.BorderBrushProperty); key.ClearValue(Border.BorderThicknessProperty);
+            ApplyKeyLighting(key);
+        }
         _ledPreviewStoryboard?.Stop();
         _ledPreviewStoryboard = null;
 
-        if (!_isLoaded || _configuration is null || !MacroSerialBus.Instance.IsConnected)
+        if (!_isLoaded || _configuration is null || !_serial.IsConnected)
         {
             LedPreview.Opacity = 0.25;
             return;
         }
 
-        var supportsRgb = MacroSerialBus.Instance.SupportsV6;
+        var supportsRgb = _serial.SupportsV6;
         var activeTab = Math.Clamp(_configuration.ActiveTab, 1, _configuration.TabCount);
         var color = _configuration.GetTabColor(Math.Clamp(_configuration.ActiveTab, 1, _configuration.TabCount));
         AddressablePreview.Fill = supportsRgb
@@ -389,8 +470,8 @@ public sealed partial class MacroDevicePage : Page
 
     private void ApplyLanguage()
     {
-        PageTitle.Text = AppStrings.Get("macro.title");
-        var infoLabel = M("Informații despre Octoglow Macro", "About Octoglow Macro");
+        PageTitle.Text = DeviceTitle;
+        var infoLabel = M("Informații despre ", "About ") + DeviceTitle;
         AutomationProperties.SetName(MacroInfoButton, infoLabel);
         ToolTipService.SetToolTip(MacroInfoButton, infoLabel);
         _tabsFullWidth = 0;

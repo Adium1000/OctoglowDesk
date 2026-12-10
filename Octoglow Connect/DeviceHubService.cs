@@ -6,7 +6,7 @@ namespace OctoglowSender;
 /// Application-lifetime catalog. Paired clocks and USB Macros belong to the
 /// shell; clocks merely discovered on the LAN stay in the add-device picker.
 /// </summary>
-public sealed class DeviceHubService : IDisposable
+public sealed partial class DeviceHubService : IDisposable
 {
     private static readonly TimeSpan RefreshInterval = TimeSpan.FromMinutes(1);
     private const int FullScanEveryChecks = 5;
@@ -24,7 +24,6 @@ public sealed class DeviceHubService : IDisposable
     private string? _configuredClockId;
     private bool _started;
     private bool _disposed;
-    private bool _macroSeen;
     private string? _lastDiscoveryError;
 
     public event EventHandler? DevicesChanged;
@@ -80,11 +79,11 @@ public sealed class DeviceHubService : IDisposable
         if (_started || _disposed) return;
         _started = true;
 
-        MacropadConnectionState.Initialize();
-        MacropadConnectionState.Changed += OnMacroConnectionChanged;
+        MacroSerialBus.DevicesChanged += OnMacroDevicesChanged;
         ConnectionStatus.Changed += OnConnectionStatusChanged;
-        UpdateMacro(MacropadConnectionState.CheckNow());
+        UpdateMacros();
         RememberConfiguredClock(ConfigStore.Load());
+        RememberSavedLights(ConfigStore.Load());
 
         _refreshLoop = RunRefreshLoopAsync(_lifetime.Token);
     }
@@ -110,7 +109,7 @@ public sealed class DeviceHubService : IDisposable
 
         try
         {
-            if (force) UpdateMacro(MacropadConnectionState.CheckNow());
+            if (force) UpdateMacros();
             var scannedConfig = ConfigStore.Load();
             RememberConfiguredClock(scannedConfig);
             var endpoints = await _clockDiscovery.DiscoverAsync(scannedConfig, _lifetime.Token, scanNearby).ConfigureAwait(false);
@@ -122,10 +121,12 @@ public sealed class DeviceHubService : IDisposable
                 RememberConfiguredClock(config);
                 return;
             }
-            FollowConfiguredClock(config, endpoints);
+            var clockEndpoints = endpoints.Where(endpoint => endpoint.Kind == DeviceKind.DeskClock).ToList();
+            FollowConfiguredClock(config, clockEndpoints);
             config = ConfigStore.Load();
             RememberConfiguredClock(config);
-            ApplyClockResults(config, endpoints, scanNearby);
+            ApplyClockResults(config, clockEndpoints, scanNearby);
+            ApplyLightDuoResults(config, endpoints.Where(endpoint => endpoint.Kind == DeviceKind.LightDuo).ToList(), scanNearby);
             _lastDiscoveryError = null;
         }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested)
@@ -307,7 +308,9 @@ public sealed class DeviceHubService : IDisposable
                 saved.Esp32Host = "";
                 saved.ScUser = "";
                 saved.ScPass = "";
+                saved.LightDuoDevices.Clear();
             });
+            LightDuoDeviceApi.ForgetAllSessions();foreach(var light in config.LightDuoDevices)LightDuoRuntime.DisconnectDevice(light.Id);
             if (oldCookie is not null) ClockSession.Forget(oldKey, oldCookie);
             ClockSession.ClearRefusal();
             ClockDeviceApi.ForgetSession();
@@ -335,14 +338,14 @@ public sealed class DeviceHubService : IDisposable
         }
         if (candidatesChanged) CandidatesChanged?.Invoke(this, EventArgs.Empty);
         // A USB Macro is still physically attached after clearing saved clocks.
-        UpdateMacro(MacropadConnectionState.CheckNow());
+        UpdateMacros();
     }
 
     public void RefreshDeviceVisibility()
     {
         if (_disposed) return;
         RememberConfiguredClock(ConfigStore.Load());
-        UpdateMacro(MacropadConnectionState.CheckNow());
+        UpdateMacros();
     }
 
     private async Task RunRefreshLoopAsync(CancellationToken cancellationToken)
@@ -460,7 +463,7 @@ public sealed class DeviceHubService : IDisposable
     private static bool SameCandidates(
         Dictionary<string, DeviceDescriptor> current, Dictionary<string, DeviceDescriptor> next) =>
         current.Count == next.Count && next.All(pair => current.TryGetValue(pair.Key, out var old) &&
-            old.Detail == pair.Value.Detail && old.IsOnline == pair.Value.IsOnline);
+            old.Detail == pair.Value.Detail && old.IsOnline == pair.Value.IsOnline && old.Kind == pair.Value.Kind);
 
     // The saved clock is known by its id (the MAC /authstate reports), not only
     // by the address it had: learnt the first time it answers, and when it next
@@ -523,47 +526,51 @@ public sealed class DeviceHubService : IDisposable
         if (DeskClockSession.IsRunning) DeskClockSession.Start(config);
     }
 
-    private void OnMacroConnectionChanged(object? sender, bool connected) => UpdateMacro(connected);
+    private void OnMacroDevicesChanged() => UpdateMacros();
 
-    private void UpdateMacro(bool connected)
+    private void UpdateMacros()
     {
-        var id = "macro:rp2040-macropad";
+        var macros = MacroSerialBus.Devices;
+        var ids = macros.Select(device => device.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var changed = false;
-
         lock (_gate)
         {
-            if (connected)
+            foreach (var macro in macros)
             {
-                _macroSeen = true;
-                var descriptor = DeviceDescriptor.Macro(true, "Connected · USB HID");
-                if (!_devices.TryGetValue(id, out var previous) || previous != descriptor)
+                if (!macro.Present && ConfigStore.HideDisconnectedUsbDevices)
                 {
-                    _devices[id] = descriptor;
+                    changed |= _devices.Remove(macro.Id);
+                    continue;
+                }
+                var detail = macro.Present
+                    ? macro.Port is { Length: > 0 } port
+                        ? macro.IsConnected ? $"Connected · {port}" : $"USB HID · {port}"
+                        : "USB HID · configuration unavailable"
+                    : "Disconnected · USB HID";
+                var descriptor = macro.Id.StartsWith("cloud:", StringComparison.OrdinalIgnoreCase)
+                    ? DeviceDescriptor.MacroCloud(macro.Id, macro.Present, detail)
+                    : DeviceDescriptor.Macro(macro.Id, macro.Present, detail);
+                if (_devices.TryGetValue(macro.Id, out var previous))
+                {
+                    descriptor = descriptor with { LastSeen = macro.Present ? previous.LastSeen ?? descriptor.LastSeen : previous.LastSeen };
+                    if (previous == descriptor) continue;
+                }
+                _devices[macro.Id] = descriptor;
+                changed = true;
+            }
+            foreach (var old in _devices.Values.Where(device => device.Kind is DeviceKind.Macro or DeviceKind.MacroCloud &&
+                !ids.Contains(device.Id)).Select(device => device.Id).ToArray())
+            {
+                if (ConfigStore.HideDisconnectedUsbDevices) changed |= _devices.Remove(old);
+                else if (_devices[old].IsOnline)
+                {
+                    _devices[old] = _devices[old] with { IsOnline = false, Detail = "Disconnected · USB HID" };
                     changed = true;
                 }
             }
-            else if (_devices.TryGetValue(id, out var existing) && ConfigStore.HideDisconnectedUsbDevices)
-            {
-                _devices.Remove(id);
-                changed = true;
-            }
-            else if (_devices.TryGetValue(id, out existing) && existing.IsOnline)
-            {
-                _devices[id] = existing with { IsOnline = false, Detail = "Disconnected · USB HID" };
-                changed = true;
-            }
-            else if (_macroSeen && !ConfigStore.HideDisconnectedUsbDevices && !_devices.ContainsKey(id))
-            {
-                _devices[id] = DeviceDescriptor.Macro(false, "Disconnected · USB HID");
-                changed = true;
-            }
         }
-
         if (changed)
         {
-            AppLog.Write(connected
-                ? "[DEVICE] Octoglow Macro detectat prin USB."
-                : "[DEVICE] Octoglow Macro a fost deconectat.");
             DevicesChanged?.Invoke(this, EventArgs.Empty);
         }
     }
@@ -579,9 +586,8 @@ public sealed class DeviceHubService : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
-        MacropadConnectionState.Changed -= OnMacroConnectionChanged;
+        MacroSerialBus.DevicesChanged -= OnMacroDevicesChanged;
         ConnectionStatus.Changed -= OnConnectionStatusChanged;
-        MacropadConnectionState.Shutdown();
         _lifetime.Cancel();
         _ = DisposeInfrastructureAsync();
     }

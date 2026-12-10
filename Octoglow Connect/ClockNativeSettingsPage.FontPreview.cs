@@ -25,6 +25,7 @@ public sealed partial class ClockNativeSettingsPage
         6 => L("Mako înclinat spre dreapta.", "Mako leaning to the right."),
         7 => L("Majusculele Mako sar în sus și în jos, pe toate cele 8 rânduri.", "Mako's capitals hopping up and down, over all 8 rows."),
         10 => L("Litere Mako cu trase verticale duble și aspect mai dens.", "Mako letters with doubled vertical strokes and a denser look."),
+        11 => L("Cifre pătrate ca pe Watchface și litere majuscule potrivite.", "Square Watchface digits with matching capital letters."),
         _ => L("Fontul clasic al ceasului: litere de 5 coloane, cu litere mici.", "The clock's classic font: 5-column letters, with lowercase."),
     };
 

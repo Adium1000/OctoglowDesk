@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 
@@ -123,7 +123,8 @@ public sealed partial class ClockNativeSettingsPage
         ClockDeviceState state,
         Func<AppearanceTile, bool> has,
         Func<AppearanceTile, FrameworkElement> control,
-        Func<AppearanceTile, string?>? unusable = null)
+        Func<AppearanceTile, string?>? unusable = null,
+        Func<AppearanceTile, string?, FrameworkElement?>? customRow = null)
     {
         var showUnavailable = state.Bool("showGrayed", true);
         var shown = 0;
@@ -143,7 +144,8 @@ public sealed partial class ClockNativeSettingsPage
             AddSection(title);
             foreach (var (tile, reason) in rows)
             {
-                Add(UnusableIf(SettingsCard(TileSettingsGlyph(tile.Key), TileSettingsTitle(tile.Key), reason, control(tile)), reason));
+                var special = customRow?.Invoke(tile, reason);
+                Add(special ?? UnusableIf(SettingsCard(TileSettingsGlyph(tile.Key), TileSettingsTitle(tile.Key), reason, control(tile)), reason));
                 shown++;
             }
         }
@@ -172,11 +174,25 @@ public sealed partial class ClockNativeSettingsPage
             var form = tile.IconForm!;
             // MSI Afterburner's own icon follows what it shows: Info for FPS, Chip for a temperature.
             var fallback = tile.Key == "14" && state.Int("abMode") == 0 ? 43 : DefaultIconSelection(tile.Key);
-            var box = IconChoiceBox(state.Int(tile.IconState!), fallback,
+            var selected = state.Int(tile.IconState!);
+            // Older web versions persisted these default icons by catalog ID.
+            if ((tile.IconState == "iconSelVoicemeeter" && selected == 25) ||
+                (tile.IconState == "iconSelBrowserDownloads" && selected == 26) ||
+                (tile.IconState == "iconSelObs" && selected == 27)) selected = 0;
+            var box = IconChoiceBox(selected, fallback,
                 tile.Key is "13" or "lowbattery" ? L("Dinamică după nivelul bateriei", "Dynamic with battery level") : null);
             box.SelectionChanged += (_, _) => QueueSetting(form, ChoiceValue(box));
             return box;
-        });
+        }, tile => tile.Key == "notif" && (!state.Bool("notifEnabled", true) || state.Bool("hideIcons") || state.Bool("hideIconNotif"))
+            ? L("Activați notificările și iconițele tile-ului.", "Enable notifications and tile icons.") : null,
+            (tile, reason) =>
+            {
+                if (tile.Key != "notif") return null;
+                var row = NavCard(TileSettingsGlyph(tile.Key), TileSettingsTitle(tile.Key), reason,
+                    () => _ = ShowNotificationChoiceAsync(state, true));
+                if (reason is not null) { row.Opacity = 0.45; row.IsEnabled = false; }
+                return row;
+            });
 
         if (TileInManager(state, "4"))
         {
@@ -213,6 +229,13 @@ public sealed partial class ClockNativeSettingsPage
             Add(SettingsCard("", L("Muzică în pauză", "Paused music"),
                 L("Iconița afișată cât timp redarea e oprită, dacă tile-ul rămâne pe ecran.",
                   "The icon shown while playback is held, if the tile stays on screen."), paused));
+            if (state.Has("iconSelNpSpotify"))
+            {
+                var spotify = IconChoiceBox(state.Int("iconSelNpSpotify"), -1);
+                spotify.SelectionChanged += (_, _) => QueueSetting("iconSelNpSpotify", ChoiceValue(spotify));
+                Add(SettingsCard("\uE8D6", L("Iconiță Spotify", "Spotify icon"),
+                    L("Iconița afișată când ceasul citește redarea din Spotify.", "The icon shown when the clock reads playback from Spotify."), spotify));
+            }
         }
         return null;
     }

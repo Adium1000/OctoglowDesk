@@ -8,6 +8,8 @@ namespace OctoglowSender;
 
 internal enum ClockSettingsSection
 {
+    DuoStrips,
+    DuoInput, DuoIr, DuoNotifications, DuoAudio, DuoTelemetry, DuoMonitor,
     Configuration,
     TileManager,
     LanguageManager,
@@ -15,6 +17,7 @@ internal enum ClockSettingsSection
     Touch,
     Integrations,
     MediaPlayer,
+    Notifications,
     ObsStudio,
     QBittorrent,
     MsiAfterburner,
@@ -126,7 +129,7 @@ public sealed partial class ClockNativeSettingsPage : Page
         PauseTileLineReads();
         surface.Cancellation?.Cancel();
         surface.Status.IsOpen = false;
-        if (IsLocalSection(surface.Section))
+        if (IsLocalSection(surface.Section) || _device?.Kind == DeviceKind.LightDuo && surface.Section == ClockSettingsSection.Integrations)
         {
             // Nothing to read first: cards that open the panels, or the app's own settings.
             surface.Loading.Visibility = Visibility.Collapsed;
@@ -214,6 +217,7 @@ public sealed partial class ClockNativeSettingsPage : Page
     // hardware monitor's poll - for when it is rebuilt or closed.
     private Action? BuildSectionContent(ClockSettingsSection section, ClockDeviceState? state)
     {
+        if (_device?.Kind == DeviceKind.LightDuo) return BuildDuoSection(section, state);
         if (section == ClockSettingsSection.Configuration)
         {
             BuildConfiguration();
@@ -228,6 +232,9 @@ public sealed partial class ClockNativeSettingsPage : Page
         }
         switch (section)
         {
+            case ClockSettingsSection.Notifications:
+                BuildNotificationAppsPage();
+                return null;
             case ClockSettingsSection.MediaPlayer:
                 BuildMediaPlayerPage();
                 return null;
@@ -355,11 +362,7 @@ public sealed partial class ClockNativeSettingsPage : Page
             Add(SettingsCard("\uE774", L("Limba tile-ului Evenimente", "Events tile language"), null, eventsLanguage));
         }
 
-        // The web interface's own language, kept on the clock so every browser
-        // opens in it.
-        var interfaceLanguage = ChoiceBox([("English (en)", "en"), ("Română (ro)", "ro")], state.String("uiLang", "ro"));
-        interfaceLanguage.SelectionChanged += (_, _) => QueueSetting("uilang", ChoiceValue(interfaceLanguage));
-        Add(SettingsCard("\uE774", L("Limba interfeței web", "Web Interface Language"), null, interfaceLanguage));
+
     }
 
     // ------------------------------------------------------------------ buzzer
@@ -411,6 +414,7 @@ public sealed partial class ClockNativeSettingsPage : Page
         // In the web interface's order, which is also when each one sounds.
         var events = new (string Key, string StateKey, string Glyph, string Label, string Description)[]
         {
+            ("startup", "evSndStartup", "\ue7e8", L("Sunet la pornire", "Startup sound"), L("Sunet redat la pornirea ceasului", "Sound played when the clock starts")),
             ("tile", "evSndTile", "", L("Schimbare tile", "Tile Change"), L("Beep la schimbarea tile-ului", "Beep when the tile changes")),
             ("wifi", "evSndWifi", "", L("Conexiune WiFi Pierdută", "WiFi Connection Lost"), L("Sunet la pierderea conexiunii WiFi", "Sound when WiFi connection is lost")),
             ("notif", "evSndNotif", "", L("Notificare nouă", "New Notification"), L("Sunet la notificare nouă de la PC", "Sound on new notification from PC")),
@@ -425,9 +429,19 @@ public sealed partial class ClockNativeSettingsPage : Page
         {
             // A firmware from before the Pomodoro has no such sounds.
             if (!state.Has(item.StateKey)) continue;
+            if (item.Key == "notif")
+            {
+                bool available = TileInManager(state, "notif") && state.Bool("notifEnabled", true);
+                if (!available && !state.Bool("showGrayed", true)) continue;
+                var card = NavCard(item.Glyph, L("Notificări PC", "PC Notifications"), item.Description,
+                    () => _ = ShowNotificationChoiceAsync(state, false));
+                if (!available) { card.Opacity = 0.45; card.IsEnabled = false; }
+                Add(card);
+                continue;
+            }
             var box = ChoiceBox(EventSounds(), state.String(item.StateKey, "none"), 220);
             box.SelectionChanged += (_, _) => QueueSave("event:" + item.Key, token => Post(token, "/eventsoundsett",
-                ("event", item.Key), ("preset", ChoiceValue(box))), 0);
+                ("event", item.Key), ("preset", ChoiceValue(box)), ("preview", item.Key == "startup" ? "1" : "0")), 0);
             Add(SettingsCard(item.Glyph, item.Label, item.Description, box));
         }
     }
@@ -520,12 +534,12 @@ public sealed partial class ClockNativeSettingsPage : Page
 
         var description = new TextBlock
         {
-            Text = L("Ceasul răspunde și la acest nume, nu doar la adresa IP. Dacă aveți mai multe ceasuri, dați-le nume diferite.",
+            Text = DeviceL("Ceasul răspunde și la acest nume, nu doar la adresa IP. Dacă aveți mai multe ceasuri, dați-le nume diferite.",
                      "The clock answers to this name as well as to its IP address. If you have several clocks, give them different names."),
             TextWrapping = TextWrapping.Wrap,
         };
         var box = new TextBox { Text = current, MaxLength = 32, IsSpellCheckEnabled = false,
-            PlaceholderText = "octoglow-xxxx", MinWidth = 240 };
+            PlaceholderText = _device?.Kind==DeviceKind.LightDuo ? "octoglow-light-duo-xxxxxx" : "octoglow-xxxx", MinWidth = 240 };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(box, L("Nume în rețea", "Network name"));
         var errorBar = new InfoBar { IsOpen = false, IsClosable = false, Severity = InfoBarSeverity.Error };
         var body = new StackPanel { Width = Math.Clamp(root.Size.Width - 120, 280, 430), Spacing = 14 };
@@ -561,7 +575,7 @@ public sealed partial class ClockNativeSettingsPage : Page
                 }
                 dialog.IsPrimaryButtonEnabled = false;
                 errorBar.IsOpen = false;
-                await Post(CancellationToken.None, "/hostname", ("name", name));
+                await Post(CancellationToken.None, "/hostname", (_device?.Kind==DeviceKind.LightDuo ? "host" : "name", name));
                 savedName = name;
                 parts.Description.Text = name + ".local";
                 args.Cancel = false;
@@ -792,14 +806,14 @@ public sealed partial class ClockNativeSettingsPage : Page
 
     // For actions that are not a setting - connecting, changing the account -
     // which say how they went in the bar at the top of the page.
-    private async Task RunActionAsync(Button button, Func<CancellationToken, Task> operation, string? success = null)
+    private async Task RunActionAsync(Button button, Func<CancellationToken, Task> operation, string? success = null, bool announce = true)
     {
         button.IsEnabled = false;
         Surface.Status.IsOpen = false;
         try
         {
             await operation(CancellationToken.None);
-            ShowSuccess(success ?? L("Setările au fost salvate pe ceas.", "Settings saved to the clock."));
+            if (announce) ShowSuccess(success ?? L("Setările au fost salvate pe ceas.", "Settings saved to the clock."));
         }
         catch (Exception error)
         {
@@ -813,9 +827,9 @@ public sealed partial class ClockNativeSettingsPage : Page
 
     // Into the tile dialog while one is open, since it covers the panel or page under it.
     private void ShowSuccess(string message) =>
-        ShowStatus(_dialogStatus ?? Surface.Status, InfoBarSeverity.Success, L("Gata", "Done"), message);
+        ShowStatus(_dialogStatus ?? Surface.Status, InfoBarSeverity.Success, L("Gata", "Done"), AdaptDuoText(message));
 
-    private void ShowError(string message) => ShowError(_dialogStatus ?? Surface.Status, message);
+    private void ShowError(string message) => ShowError(_dialogStatus ?? Surface.Status, AdaptDuoText(message));
 
     private static void ShowError(InfoBar bar, string message) =>
         ShowStatus(bar, InfoBarSeverity.Error, L("Nu s-a putut finaliza", "Could not complete"), message);
@@ -828,11 +842,11 @@ public sealed partial class ClockNativeSettingsPage : Page
         bar.IsOpen = true;
     }
 
-    private static string FriendlyError(Exception error) => error switch
+    private string FriendlyError(Exception error) => error switch
     {
         UnauthorizedAccessException => error.Message,
-        TaskCanceledException => L("Ceasul nu a răspuns la timp.", "The clock did not respond in time."),
-        HttpRequestException => L("Nu s-a putut comunica cu ceasul. ", "Could not communicate with the clock. ") + error.Message,
+        TaskCanceledException => DeviceL("Ceasul nu a răspuns la timp.", "The clock did not respond in time."),
+        HttpRequestException => DeviceL("Nu s-a putut comunica cu ceasul. ", "Could not communicate with the clock. ") + error.Message,
         _ => error.Message,
     };
 

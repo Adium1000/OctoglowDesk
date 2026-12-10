@@ -1,4 +1,4 @@
-using Microsoft.UI.Input;
+﻿using Microsoft.UI.Input;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 
@@ -6,7 +6,7 @@ namespace OctoglowSender;
 
 // A transparent hit target can keep the old divider's appearance while
 // advertising its drag action with the standard vertical-resize cursor.
-public sealed class VerticalResizeHandle : UserControl
+public sealed partial class VerticalResizeHandle : UserControl
 {
     public VerticalResizeHandle()
     {

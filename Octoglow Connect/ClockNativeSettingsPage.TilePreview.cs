@@ -33,7 +33,8 @@ public sealed partial class ClockNativeSettingsPage
         note.Margin = new Thickness(0, 6, 0, 0);
         // Keep the caption's line reserved so its first response does not resize the popup.
         note.MinHeight = 18;
-        note.Opacity = 0;
+        note.Text = L("Se încarcă previzualizarea…", "Loading preview…");
+        note.Opacity = 0.72;
         Add(panel);
         Add(note);
 
@@ -117,6 +118,7 @@ public sealed partial class ClockNativeSettingsPage
         async void Fetch()
         {
             if (!supported || token.IsCancellationRequested || !panel.IsLoaded) return;
+            if (_savesRunning > 0 || _pendingSaves.Count > 0) { Wait(fetchTimer, 250); return; }
             if (busy) { refreshRequested = true; return; }
             busy = true;
             refreshRequested = false;
@@ -137,18 +139,25 @@ public sealed partial class ClockNativeSettingsPage
             }
             catch (HttpRequestException error) when (error.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.BadRequest)
             {
-                // A clock whose firmware has no Preview: nothing to show, nothing more to ask.
-                heading.Visibility = panel.Visibility = note.Visibility = Visibility.Collapsed;
-                supported = false;
+                // Older firmware may not support this tile yet. Keep the dialog
+                // usable and retry after a firmware or connection change.
+                note.Text = L("Previzualizarea nu este disponibilă pe acest firmware.", "Preview is not available on this firmware.");
+                note.Opacity = 0.72;
                 playTimer.Stop();
-                return;
+                next = 10000;
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested)
             {
                 return;
             }
+            catch (HttpRequestException error) when (error.StatusCode == HttpStatusCode.ServiceUnavailable && error.Message.Contains("PENDING", StringComparison.Ordinal))
+            {
+                next = 120;
+            }
             catch
             {
+                note.Text = L("Se reîncearcă previzualizarea…", "Retrying preview…");
+                note.Opacity = 0.72;
                 next = 2500;
             }
             finally

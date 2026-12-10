@@ -1,4 +1,4 @@
-using System.Collections.ObjectModel;
+﻿using System.Collections.ObjectModel;
 using Microsoft.UI.Dispatching;
 namespace OctoglowSender;
 public static class AppLog
@@ -7,6 +7,20 @@ public static class AppLog
     private static DispatcherQueue? _dispatcher;
     public static ObservableCollection<ActivityLogEntry> Entries { get; } = [];
     public static ObservableCollection<ActivityLogEntry> DeskClockEntries { get; } = [];
+    private static readonly Dictionary<string, ObservableCollection<ActivityLogEntry>> DuoEntries = new(StringComparer.Ordinal);
+    public static ObservableCollection<ActivityLogEntry> ForLightDuo(string id)
+    {
+        lock (DuoEntries)
+        {
+            if (!DuoEntries.TryGetValue(id, out var entries)) DuoEntries[id] = entries = [];
+            return entries;
+        }
+    }
+    public static void WriteLightDuo(string id, string message)
+    {
+        void Append() => Add(ForLightDuo(id), ActivityLogEntry.FromMessage(message));
+        if (_dispatcher is not null) _dispatcher.TryEnqueue(Append); else Append();
+    }
     public static void Initialize(DispatcherQueue dispatcher) => _dispatcher = dispatcher;
     public static void Write(string message)
     {
@@ -72,7 +86,7 @@ public static class AppLog
         if (target.Count > 0)
         {
             var last = target[^1];
-            if (last.RawMessage == entry.RawMessage)
+            if (last.RawMessage == entry.RawMessage && last.Timestamp.Date == entry.Timestamp.Date)
             {
                 last.LastTimestamp = entry.Timestamp;
                 return;
@@ -101,6 +115,14 @@ public sealed class ActivityLogEntry : System.ComponentModel.INotifyPropertyChan
     public string Time => LastTimestamp > Timestamp
         ? $"{Timestamp:HH:mm:ss} - {LastTimestamp:HH:mm:ss}"
         : Timestamp.ToString("HH:mm:ss");
+    private bool _startsDay;
+    public bool StartsDay
+    {
+        get => _startsDay;
+        set { if (_startsDay == value) return; _startsDay = value; OnPropertyChanged(nameof(DateHeaderVisibility)); }
+    }
+    public Microsoft.UI.Xaml.Visibility DateHeaderVisibility => StartsDay ? Microsoft.UI.Xaml.Visibility.Visible : Microsoft.UI.Xaml.Visibility.Collapsed;
+    public string DateHeader => Timestamp.ToString("d MMMM yyyy", System.Globalization.CultureInfo.GetCultureInfo(AppStrings.IsEnglish ? "en-US" : "ro-RO"));
     public string RawMessage { get; init; } = "";
     public string Glyph => ActivityLogFormatter.GetGlyph(RawMessage);
     public string Title => ActivityLogFormatter.GetTitle(RawMessage);
@@ -142,6 +164,10 @@ public static class ActivityLogFormatter
         "AFTERBURNER" => new("\uE950", "MSI Afterburner", "MSI Afterburner"),
         "VOICEMEETER" => new("\uE767", "Voicemeeter", "Voicemeeter"),
         "BROWSER DOWNLOADS" => new("\uE896", "Browser Downloads", "Browser Downloads"),
+        "AUDIO" => new("\uE9D9", "Audio PC", "PC Audio"),
+        "POWER" => new("\uE7E8", "Alimentare", "Power"),
+        "BACKUP" => new("\uE8F7", "Backup și restaurare", "Backup and Restore"),
+        "SETTINGS" => new("\uE713", "Configurări", "Configurations"),
         "AUTH" => new("\uE72E", "Autentificare", "Sign-in"),
         "SCREEN" => new("\uE121", "Afișaj în timp real", "Live display"),
         "CUSTOMIZE" => new("\uE774", "Interfață web", "Web interface"),

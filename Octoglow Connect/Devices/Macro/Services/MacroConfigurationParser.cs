@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.Text;
 using OctoglowSender.Devices.Macro.Models;
 
@@ -15,7 +15,7 @@ internal static class MacroConfigurationParser
               (header.Length == 7 && header[1] == "5") ||
               (header.Length == 8 && header[1] == "6") ||
               (header.Length == 11 && header[1] == "7") ||
-              (header.Length == 12 && header[1] is "8" or "9" or "10" or "11" or "12")) ||
+              (header.Length == 12 && header[1] is "8" or "9" or "10" or "11" or "12" or "13")) ||
             header[0] != "CFG" || header[5] is not ("0" or "1") ||
             !int.TryParse(header[2], out var count) || count is < 1 or > MacroConfiguration.MaxTabs ||
             !int.TryParse(header[3], out var active) || active is < 1 or > MacroConfiguration.MaxTabs || active > count ||
@@ -39,17 +39,22 @@ internal static class MacroConfigurationParser
             HasEncoder = header.Length >= 11 ? header[10] == "1" : true,
             LedBrightness = header.Length == 12 ? int.Parse(header[11], CultureInfo.InvariantCulture) : 100,
             SupportsTabPersonalization = header.Length == 12,
-            SupportsNamedTonePacks = header[1] is "10" or "11" or "12",
-            SupportsSplitLighting = header[1] is "11" or "12",
+            SupportsNamedTonePacks = header[1] is "10" or "11" or "12" or "13",
+            SupportsSplitLighting = header[1] is "11" or "12" or "13",
+            SupportsHoldActions = header[1] == "13",
         };
         var maps = 0;
+        var holdKeys = new HashSet<string>(StringComparer.Ordinal);
         var mapKeys = new HashSet<string>(StringComparer.Ordinal);
         var colors = new HashSet<int>();
+        var oledTabs = new HashSet<int>();
+        var externalColors = new HashSet<int>();
         var effects = new HashSet<int>();
         var tones = new HashSet<int>();
         var metadata = new HashSet<int>();
         var toneNames = new HashSet<int>();
         var rgbEffects = new HashSet<int>();
+        var oledExtendedSeen = false;
         var rgbBrightnessSeen = false;
         foreach (var line in lines.Skip(1))
         {
@@ -60,6 +65,43 @@ internal static class MacroConfigurationParser
                 break;
             }
             var cells = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if(cells.Length==0)throw new InvalidDataException("Empty configuration line.");
+            if(cells[0]=="OTILES"){
+                if(config.SupportsTileManager||cells.Length!=2||!int.TryParse(cells[1],out var mask)||mask<0||mask>7)throw new InvalidDataException("Invalid OLED priority tiles.");
+                config.SupportsTileManager=true;config.PriorityTileMask=mask;continue;
+            }
+            if(cells[0]=="CLOUDPLUS"){
+                if(config.SupportsCloudPlus||cells.Length is not (2 or 3)||cells[1] is not ("0" or "1"))throw new InvalidDataException("Invalid Cloud hardware capabilities.");
+                config.SupportsCloudPlus=true;config.HasTouchSensor=cells[1]=="1";
+                if(cells.Length==3){if(cells[2]!="7")throw new InvalidDataException("Invalid audio capability.");config.VoiceModeMax=7;}continue;
+            }
+            if(cells[0]=="TABOLED"){
+                if(cells.Length!=3||!int.TryParse(cells[1],out var ot)||ot<1||ot>5||!oledTabs.Add(ot)||!int.TryParse(cells[2],out var themeId)||!(themeId==255 || (themeId>=0 && themeId<=20 && themeId!=7)))throw new InvalidDataException("Invalid per-tab OLED theme.");
+                config.TabOledThemes[ot-1]=themeId;continue;
+            }
+            if(cells.Length>0 && config.Studio.Parse(cells)) continue;
+            if (cells.Length > 0 && cells[0] == "OLEDX")
+            {
+                if (oledExtendedSeen || cells.Length != 3 || cells[1] is not ("9" or "20") || cells[2] is not ("0" or "1"))
+                    throw new InvalidDataException("Invalid OLED capabilities.");
+                oledExtendedSeen = true; config.OledMaxTheme = int.Parse(cells[1]); config.InternetAccess = cells[2] == "1";
+                continue;
+            }
+            if (cells.Length > 0 && cells[0] == "OLED")
+            {
+                if (config.SupportsOled || cells.Length != 3 || !int.TryParse(cells[1], out var theme) || theme is < 0 or > 20 || cells[2] is not ("0" or "1"))
+                    throw new InvalidDataException("Invalid OLED settings.");
+                config.SupportsOled = true; config.OledTheme = theme; config.OledPixelShift = cells[2] == "1";
+                continue;
+            }
+            if (cells.Length > 0 && cells[0] == "LIGHTCAPS")
+            {
+                if (config.HasLightingCapabilities || cells.Length != 4 || cells.Skip(1).Any(c => c is not ("0" or "1")))
+                    throw new InvalidDataException("Invalid lighting capabilities.");
+                config.HasLightingCapabilities = true;
+                config.HasSingleLed = cells[1] == "1"; config.HasRgb5v = cells[2] == "1"; config.HasAddressableLeds = cells[3] == "1";
+                continue;
+            }
             if (cells.Length > 0 && cells[0] == "RGBBRIGHT")
             {
                 if (!config.SupportsSplitLighting || rgbBrightnessSeen || cells.Length != 2 ||
@@ -93,6 +135,10 @@ internal static class MacroConfigurationParser
                 catch (Exception error) when (error is FormatException or DecoderFallbackException)
                 { throw new InvalidDataException("Invalid custom tone name encoding.", error); }
                 continue;
+            }
+            if (cells.Length > 0 && cells[0] == "EXTCOLOR") {
+                if(cells.Length!=5 || !int.TryParse(cells[1],out var et) || et<1 || et>5 || !byte.TryParse(cells[2],out var er) || !byte.TryParse(cells[3],out var eg) || !byte.TryParse(cells[4],out var eb) || !externalColors.Add(et)) throw new InvalidDataException("Invalid external RGB color.");
+                config.SupportsSeparateColors=true;config.SetExternalColor(et,new(er,eg,eb));continue;
             }
             if (cells.Length > 0 && cells[0] == "COLOR")
             {
@@ -144,6 +190,24 @@ internal static class MacroConfigurationParser
                 config.SetTabIdentity(metaTab, name, icon);
                 continue;
             }
+            if (cells.Length > 0 && cells[0] == "HOLDMAP")
+            {
+                if (!config.SupportsHoldActions || cells.Length != 8 ||
+                    !int.TryParse(cells[1], out var holdTab) || holdTab is < 1 or > 5 ||
+                    !MacroConfiguration.Slots.Take(8).Contains(cells[2]) ||
+                    !int.TryParse(cells[3], out var holdType) || holdType is < 0 or > 8 ||
+                    (holdType == 8 && cells[2] != "b7" && (cells[2] != "knob" || !config.HasEncoder)) ||
+                    !int.TryParse(cells[4], out var holdMods) || holdMods is < 0 or > 255 ||
+                    !int.TryParse(cells[5], out var holdKey1) || holdKey1 is < 0 or > 255 ||
+                    !int.TryParse(cells[6], out var holdKey2) || holdKey2 is < 0 or > 255 ||
+                    !int.TryParse(cells[7], out var holdValue) || holdValue is < 0 or > 65535 ||
+                    (holdType == 6 && holdKey1 is < 1 or > 5) ||
+                    (holdType == 3 && holdKey1 is not (1 or 2)) ||
+                    (holdType == 7 && holdValue == 0) || !holdKeys.Add($"{holdTab}:{cells[2]}"))
+                    throw new InvalidDataException("The Macro returned an invalid hold mapping.");
+                config.SetHold(holdTab, cells[2], new MacroAction((MacroActionType)holdType, holdMods, holdKey1, holdKey2, holdValue));
+                continue;
+            }
             if (cells.Length != 8 || cells[0] != "MAP" ||
                 !int.TryParse(cells[1], out var tab) || tab is < 1 or > MacroConfiguration.MaxTabs ||
                 !MacroConfiguration.Slots.Contains(cells[2]) ||
@@ -161,7 +225,8 @@ internal static class MacroConfigurationParser
                 throw new InvalidDataException("Invalid or duplicate mapping.");
             maps++;
         }
-        if ((config.SupportsNamedTonePacks && toneNames.Count != MacroConfiguration.CustomTonePacks) ||
+        if ((config.SupportsHoldActions && holdKeys.Count != 40) ||
+            (config.SupportsNamedTonePacks && toneNames.Count != MacroConfiguration.CustomTonePacks) ||
             (config.SupportsSplitLighting && (!rgbBrightnessSeen || rgbEffects.Count != MacroConfiguration.MaxTabs)) ||
             maps != MacroConfiguration.MaxTabs * MacroConfiguration.Slots.Length ||
             (header.Length >= 8 && colors.Count != MacroConfiguration.MaxTabs) ||
@@ -178,6 +243,19 @@ internal static class MacroConfigurationParser
             config.AddressableBrightness = config.LedBrightness;
             for (var tab = 1; tab <= MacroConfiguration.MaxTabs; tab++) config.SetTabRgbEffect(tab, config.GetTabEffect(tab));
         }
+        if (!config.SupportsHoldActions)
+            for (var tab = 1; tab <= 5; tab++) {
+                config.SetHold(tab, "b7", new MacroAction(MacroActionType.SystemHold));
+                if (config.HasEncoder) config.SetHold(tab, "knob", new MacroAction(MacroActionType.SystemHold));
+            }
+        if(config.SupportsSeparateColors && externalColors.Count!=5) throw new InvalidDataException("Incomplete external colors.");
+        if (config.OledTheme > config.OledMaxTheme || (oledExtendedSeen && !config.SupportsOled) || (config.OledTheme == 9 && !config.InternetAccess))
+            throw new InvalidDataException("Unsupported OLED theme.");
+        if(config.SupportsTileManager && !config.SupportsCloudPlus)throw new InvalidDataException("Incomplete OLED tile capabilities.");
+        if(config.Studio.Mode>config.VoiceModeMax)throw new InvalidDataException("Unsupported audio visualization.");
+        if(config.SupportsCloudPlus ? oledTabs.Count!=5 || !config.Studio.Supported : oledTabs.Count!=0)throw new InvalidDataException("Incomplete per-tab OLED themes.");
+        config.Studio.Validate();
+        if(config.OledMaxTheme==20 && !config.Studio.Supported) throw new InvalidDataException("Missing OLED studio settings.");
         return config;
     }
 

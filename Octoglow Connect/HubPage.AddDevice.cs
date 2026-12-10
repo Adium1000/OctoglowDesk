@@ -192,7 +192,7 @@ public sealed partial class HubPage
                     row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                     row.Children.Add(new Image
                     {
-                        Source = PickerClockImage,
+                        Source = new HubDeviceListItem(device, device.Detail).DeviceImage,
                         Width = 82,
                         Height = 54,
                         Stretch = Stretch.Uniform,
@@ -249,7 +249,11 @@ public sealed partial class HubPage
             signingIn = true;
             try
             {
-                if (await ShowClockPairingDialogAsync(device))
+                if (device.Kind == DeviceKind.LightDuo)
+                {
+                    if(XamlRoot is not null&&await LightDuoSignIn.ShowAsync(device,XamlRoot)){ClosePicker();if(App.MainWindow is MainWindow lightWindow)lightWindow.NavigateToDevice(device);}
+                }
+                else if (await ShowClockPairingDialogAsync(device))
                 {
                     ClosePicker();
                     if (App.MainWindow is MainWindow window)
@@ -379,7 +383,8 @@ public sealed partial class HubPage
         };
         try
         {
-            return await dialog.ShowAsync() == ContentDialogResult.Primary ? selected : null;
+            if (await dialog.ShowAsync() != ContentDialogResult.Primary || selected is null) return null;
+            return await App.DeviceHub.ResolveManualAsync(selected);
         }
         catch (System.Runtime.InteropServices.COMException)
         {

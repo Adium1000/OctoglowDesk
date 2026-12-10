@@ -89,6 +89,7 @@ public partial class SenderBackend : IDisposable
         var sessionTask = Task.Run(() => SessionRenewLoopAsync(token), token);
         var notifTask = Task.Run(() => RunNotificationListenerAsync(token), token);
         var npTask = Task.Run(() => NowPlayingLoopAsync(token), token);
+        var npSpectrumTask=Task.Run(()=>NowPlayingSpectrumLoopAsync(token),token);
         var ets2Task = Task.Run(() => Ets2LoopAsync(token), token);
         var screenTask = Task.Run(() => ScreenLoopAsync(token), token);
         var voicemeeterTask = Task.Run(() => VoicemeeterLoopAsync(token), token);
@@ -104,7 +105,7 @@ public partial class SenderBackend : IDisposable
         var afterburnerTask = Task.Run(() => AbLoopAsync(token), token);
         var volumeTask = Task.Run(() => VolumeLoopAsync(token), token);
         var batteryTask = Task.Run(() => BatteryLoopAsync(token), token);
-        try { await Task.WhenAll(sessionTask, notifTask, npTask, ets2Task, screenTask, voicemeeterTask, browserDownloadsTask, obsTask, beamNgTask, assettoTask, nfsu2Task, nfsmwTask, nfscTask, qbitTask, bambuTask, afterburnerTask, batteryTask, volumeTask); }
+        try { await Task.WhenAll(sessionTask, notifTask, npTask, npSpectrumTask, ets2Task, screenTask, voicemeeterTask, browserDownloadsTask, obsTask, beamNgTask, assettoTask, nfsu2Task, nfsmwTask, nfscTask, qbitTask, bambuTask, afterburnerTask, batteryTask, volumeTask); }
         catch (OperationCanceledException) { /* normal on Stop() */ }
     }
     private string SessionKey => ClockSession.Key(_cfg.Esp32Ip, _cfg.Esp32Port, _cfg.ScUser);
@@ -673,6 +674,33 @@ public partial class SenderBackend : IDisposable
         var text = parts.Any() ? string.Join(" - ", parts) : "(notificare)";
         return Truncate(Sanitize(text));
     }
+    // Query separately from the Windows listener: a busy clock must not prevent
+    // notification collection. Older firmware simply leaves grouping disabled.
+    private async Task<bool?> ReadNotificationGroupingAsync(CancellationToken token)
+    {
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, $"{BaseUrl}/notifcategories");
+            if (!string.IsNullOrWhiteSpace(_sessionCookie)) request.Headers.TryAddWithoutValidation("Cookie", _sessionCookie);
+            using var response = await _http.SendAsync(request, token);
+            if (!response.IsSuccessStatusCode) return null;
+            using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync(token));
+            return doc.RootElement.TryGetProperty("group", out var value) && value.ValueKind is JsonValueKind.True or JsonValueKind.False
+                ? value.GetBoolean() : null;
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException) { return null; }
+    }
+
+    private async Task SendNotificationBatchAsync(NotificationBatch batch, CancellationToken token)
+    {
+        var rule = NotificationRules.Resolve(batch.Id, batch.App);
+        if (!rule.Enabled) return;
+        var text = batch.Count > 1
+            ? Truncate(Sanitize(string.Format(AppStrings.Get("notification.grouped"), batch.Count, batch.App)))
+            : batch.Text;
+        await SendAsync("/notification", new Dictionary<string, string> { ["text"] = text, ["category"] = rule.Category }, token, text);
+    }
+
     private async Task RunNotificationListenerAsync(CancellationToken token)
     {
         try
@@ -684,35 +712,55 @@ public partial class SenderBackend : IDisposable
                 _log("[NOTIF] Acces REFUZAT de Windows. Activează în Settings > Notifications > acces la notificări.");
                 return;
             }
-
             _log("[NOTIF] Ascultător activ.");
             var seenIds = new HashSet<uint>();
-
+            var batches = new NotificationBatcher();
             var existing = await listener.GetNotificationsAsync(NotificationKinds.Toast);
-            foreach (var n in existing) seenIds.Add(n.Id);
-
+            foreach (var n in existing)
+            {
+                seenIds.Add(n.Id);
+                var (id, app, _, _) = ParseNotification(n);
+                NotificationRules.Resolve(id, app);
+            }
+            bool grouping = false;
+            var nextSettingsRead = DateTime.MinValue;
+            Task<bool?>? settingsRead = null;
             while (!token.IsCancellationRequested)
             {
                 try
                 {
+                    var now = DateTime.UtcNow;
+                    if (settingsRead is null && now >= nextSettingsRead) settingsRead = ReadNotificationGroupingAsync(token);
+                    if (settingsRead is { IsCompleted: true })
+                    {
+                        var latest = await settingsRead;
+                        if (latest.HasValue) grouping = latest.Value;
+                        settingsRead = null; nextSettingsRead = now.AddSeconds(4);
+                    }
                     var notifs = await listener.GetNotificationsAsync(NotificationKinds.Toast);
                     var currentIds = new HashSet<uint>();
                     foreach (var n in notifs)
                     {
                         currentIds.Add(n.Id);
-                        if (seenIds.Contains(n.Id)) continue;
-                        seenIds.Add(n.Id);
-
-                        var (app, title, body) = ParseNotification(n);
-                        if (!string.IsNullOrEmpty(title) || !string.IsNullOrEmpty(body))
+                        if (!seenIds.Add(n.Id)) continue;
+                        var (id, app, title, body) = ParseNotification(n);
+                        var rule = NotificationRules.Resolve(id, app);
+                        app = rule.Name;
+                        if (!rule.Enabled || (string.IsNullOrEmpty(title) && string.IsNullOrEmpty(body))) continue;
+                        var text = BuildNotifText(app, title, body);
+                        if (!grouping)
                         {
-                            var text = BuildNotifText(app, title, body);
-                            await SendAsync("/notification", new Dictionary<string, string> { ["text"] = text }, token);
+                            await SendAsync("/notification", new Dictionary<string, string> { ["text"] = text, ["category"] = rule.Category }, token, text);
+                            continue;
                         }
+                        batches.Add(rule.Id, app, text, now);
                     }
                     seenIds.IntersectWith(currentIds);
+                    now = DateTime.UtcNow;
+                    foreach (var batch in batches.TakeReady(now, !grouping))
+                        await SendNotificationBatchAsync(batch, token);
                 }
-                catch (Exception e)
+                catch (Exception e) when (e is not OperationCanceledException)
                 {
                     _log($"[NOTIF ERR] Eroare la interogare: {e.Message}");
                 }
@@ -726,11 +774,12 @@ public partial class SenderBackend : IDisposable
         }
     }
 
-    private static (string app, string title, string body) ParseNotification(UserNotification n)
+    private static (string id, string app, string title, string body) ParseNotification(UserNotification n)
     {
-        string app = "", title = "", body = "";
+        string id = "", app = "", title = "", body = "";
         try
         {
+            id = n.AppInfo?.AppUserModelId ?? "";
             app = n.AppInfo?.DisplayInfo?.DisplayName ?? "";
             var binding = n.Notification.Visual.GetBinding(KnownNotificationBindings.ToastGeneric);
             if (binding != null)
@@ -741,7 +790,7 @@ public partial class SenderBackend : IDisposable
             }
         }
         catch { /* best-effort parsing */ }
-        return (app, title, body);
+        return (id, app, title, body);
     }
     // ------------------------------------------------------------------ now playing
 
@@ -786,6 +835,7 @@ public partial class SenderBackend : IDisposable
                         if (!string.IsNullOrWhiteSpace(kind)) data["kind"] = kind;
                         await SendAsync("/nowplaying", data, token,
                             paused ? $"{text} ({(AppStrings.IsEnglish ? "paused" : "pe pauză")})" : text);
+                        NotifySpectrumPlayback(!paused);
                         lastText = text;
                         lastKind = kind;
                         lastState = state;
@@ -800,6 +850,7 @@ public partial class SenderBackend : IDisposable
                     // timeout is still the backstop.
                     if (lastText != null)
                         await SendAsync("/nowplaying", new Dictionary<string, string> { ["state"] = "stopped" }, token, "Playback Stopped");
+                    NotifySpectrumPlayback(false);
                     lastText = null;
                     lastKind = null;
                     lastState = null;
@@ -986,16 +1037,6 @@ public partial class SenderBackend : IDisposable
     }
     private string ClassifyNowPlayingSource(string? sourceApp)
     {
-        if (string.IsNullOrWhiteSpace(sourceApp)) return "";
-        var source = sourceApp.ToLowerInvariant();
-
-        foreach (var player in ConfigStore.VideoPlayers)
-            if (player.Enabled && !string.IsNullOrWhiteSpace(player.Match) && source.Contains(player.Match.ToLowerInvariant()))
-                return "video";
-        foreach (var player in ConfigStore.MusicPlayers)
-            if (player.Enabled && !string.IsNullOrWhiteSpace(player.Match) && source.Contains(player.Match.ToLowerInvariant()))
-                return "music";
-
-        return "";
+        return MediaPlayerClassification.Classify(sourceApp, ConfigStore.MusicPlayers, ConfigStore.VideoPlayers);
     }
 }

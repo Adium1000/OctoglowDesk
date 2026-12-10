@@ -67,6 +67,9 @@ internal sealed partial class MacroSerialService : IDisposable
     private Channel<SerialWriteRequest>? _writes;
     private Task? _worker;
     private string _currentPort = "";
+    private string _targetPort;
+    internal string DeviceId { get; }
+    internal bool IsCloud => DeviceId.StartsWith("cloud:", StringComparison.OrdinalIgnoreCase);
     private volatile bool _connected;
     private string _firmwareVersion = "";
     private int _protocolLevel;
@@ -81,12 +84,33 @@ internal sealed partial class MacroSerialService : IDisposable
     public bool SupportsV9 => Volatile.Read(ref _protocolLevel) >= 9;
     public bool SupportsV10 => Volatile.Read(ref _protocolLevel) >= 10;
     public bool SupportsV11 => Volatile.Read(ref _protocolLevel) >= 11;
+    public bool SupportsV13 => Volatile.Read(ref _protocolLevel) >= 13;
     public bool SupportsBuzzerVolume => SupportsV5;
     public string LastError { get; private set; } = "";
     public event Action<bool>? ConnectionChanged;
     public event Action? StatusChanged;
+    private MacroConfiguration? _cloudState;
+    private int _oledFrame = -1;
+    internal int OledFrame => Volatile.Read(ref _oledFrame);
+    internal event Action<int>? OledFrameChanged;
     public event Action<string>? PhysicalInput;
+    public event Action<int>? KeyStateChanged;
+    public bool HasPhysicalKeyState {get;private set;}
     public event Action<int>? ActiveTabChanged;
+
+    internal MacroSerialService(string deviceId, string? port)
+    {
+        DeviceId = deviceId;
+        _targetPort = port ?? "";
+    }
+
+    internal void SetTargetPort(string? port)
+    {
+        var next = port ?? "";
+        if (string.Equals(Volatile.Read(ref _targetPort), next, StringComparison.OrdinalIgnoreCase)) return;
+        Volatile.Write(ref _targetPort, next);
+        _session?.Cancel();
+    }
 
     public static IReadOnlyList<string> AvailablePorts()
     {
@@ -134,12 +158,11 @@ internal sealed partial class MacroSerialService : IDisposable
         {
             try
             {
-                var ports = MacroPortDiscovery.FindPorts(out var macroPresent);
+                var target = Volatile.Read(ref _targetPort);
+                IReadOnlyList<string> ports = target.Length == 0 ? [] : [target];
                 if (ports.Count == 0)
                 {
-                    SetError(macroPresent
-                        ? "The Macro was found, but its USB configuration interface is unavailable. Check the USB connection and flash V4 or newer firmware."
-                        : "");
+                    SetError("The Macro USB configuration interface is unavailable. Check its USB connection and firmware.");
                 }
                 else
                 {
@@ -156,6 +179,8 @@ internal sealed partial class MacroSerialService : IDisposable
                             break;
                         }
                         catch (OperationCanceledException) when (_stop.IsCancellationRequested) { break; }
+                        catch (OperationCanceledException) when (!string.Equals(target,
+                            Volatile.Read(ref _targetPort), StringComparison.OrdinalIgnoreCase)) { break; }
                         catch (Exception error)
                         {
                             failure = error.Message;
@@ -206,7 +231,7 @@ internal sealed partial class MacroSerialService : IDisposable
                 // every 50 ms. A zero-byte timeout is not a disconnected port.
                 ReadIntervalTimeout = uint.MaxValue,
                 ReadTotalTimeoutMultiplier = 0,
-                ReadTotalTimeoutConstant = 50,
+                ReadTotalTimeoutConstant = 10,
                 WriteTotalTimeoutMultiplier = 0,
                 WriteTotalTimeoutConstant = 2000,
             };
@@ -215,29 +240,32 @@ internal sealed partial class MacroSerialService : IDisposable
             _handle = handle;
             _replies = Channel.CreateUnbounded<string>(new UnboundedChannelOptions { SingleReader = true });
             _writes = Channel.CreateUnbounded<SerialWriteRequest>(new UnboundedChannelOptions { SingleReader = true });
-            var readTask = Task.Run(() => ReadLoop(handle, _writes, _replies.Writer, session.Token), session.Token);
+            var readTask = Task.Factory.StartNew(() => ReadLoop(handle, _writes, _replies.Writer, session.Token), session.Token, TaskCreationOptions.LongRunning, TaskScheduler.Default);
             try
             {
                 // Opening CDC can reset some RP2040 builds. Allow enumeration to settle.
                 await Task.Delay(750, session.Token);
                 var hello = await CommandAsync("HELLO", session.Token);
                 if (hello.Count != 1 ||
-                    (hello[0] != "MACROPAD RP2040 V4 READY" &&
+                    (IsCloud && hello[0] != "OCTOGLOW MACRO CLOUD 0.1 READY") ||
+                    (!IsCloud && hello[0] != "MACROPAD RP2040 V4 READY" &&
                      hello[0] != "MACROPAD RP2040 V5 READY" &&
                      hello[0] != "MACROPAD RP2040 V6 READY" &&
                      hello[0] != "OCTOGLOW MACRO 0.2 READY"))
                     throw new InvalidOperationException("The Macro needs compatible Octoglow firmware.");
                 Volatile.Write(ref _firmwareVersion,
-                    hello[0] == "OCTOGLOW MACRO 0.2 READY" ? "0.2" :
+                    IsCloud ? "0.1" : hello[0] == "OCTOGLOW MACRO 0.2 READY" ? "0.2" :
                     hello[0].Contains(" V6 ", StringComparison.Ordinal) ? "V6" :
                     hello[0].Contains(" V5 ", StringComparison.Ordinal) ? "V5" : "V4");
                 Volatile.Write(ref _protocolLevel,
-                    hello[0] == "OCTOGLOW MACRO 0.2 READY" ? 7 :
+                    IsCloud ? 1 : hello[0] == "OCTOGLOW MACRO 0.2 READY" ? 7 :
                     hello[0].Contains(" V6 ", StringComparison.Ordinal) ? 6 :
                     hello[0].Contains(" V5 ", StringComparison.Ordinal) ? 5 : 4);
                 SetError("");
                 SetConnected(true);
-                await readTask;
+                var clockTask = IsCloud ? Task.WhenAll(SyncCloudClockAsync(session.Token),CloudIntegrationLoopAsync(session.Token)) : Task.CompletedTask;
+                try { await readTask; }
+                finally { session.Cancel(); await clockTask; }
             }
             finally
             {
@@ -261,7 +289,7 @@ internal sealed partial class MacroSerialService : IDisposable
     private void ReadLoop(SafeFileHandle handle, Channel<SerialWriteRequest> writes,
         ChannelWriter<string> replies, CancellationToken token)
     {
-        var single = new byte[1];
+        var single = new byte[4096];
         var lineBuffer = new StringBuilder(128);
         try
         {
@@ -292,10 +320,11 @@ internal sealed partial class MacroSerialService : IDisposable
                     }
                     request.Completion.TrySetResult(true);
                 }
-                if (!ReadFile(handle, single, 1, out var count, nint.Zero))
+                if (!ReadFile(handle, single, (uint)single.Length, out var count, nint.Zero))
                     throw new Win32Exception(Marshal.GetLastWin32Error(), "The Macro serial port disconnected.");
                 if (count == 0) continue;
-                var character = (char)single[0];
+                for(var byteIndex=0;byteIndex<count;byteIndex++){
+                var character = (char)single[byteIndex];
                 if (character == '\r') continue;
                 if (character != '\n')
                 {
@@ -305,12 +334,19 @@ internal sealed partial class MacroSerialService : IDisposable
                 }
                 var line = lineBuffer.ToString();
                 lineBuffer.Clear();
-                if (line.StartsWith("EVENT ", StringComparison.Ordinal)) HandleEvent(line);
+                if(line.StartsWith("KEYSTATE ",StringComparison.Ordinal)){if(int.TryParse(line.AsSpan(9),out var mask)&&mask is >=0 and <=255){HasPhysicalKeyState=true;KeyStateChanged?.Invoke(mask);}}
+                else if (line.StartsWith("EVENT ", StringComparison.Ordinal)) HandleEvent(line);
                 else if (line.StartsWith("TAB_ACTIVE ", StringComparison.Ordinal))
                 {
-                    if (int.TryParse(line.AsSpan(11), out var tab)) ActiveTabChanged?.Invoke(tab);
+                    if (int.TryParse(line.AsSpan(11), out var tab) && tab is >=1 and <=5) {if(_cloudState is {} c)c.ActiveTab=tab;ActiveTabChanged?.Invoke(tab);}
+                }
+                else if (line.StartsWith("OLEDSTATE ", StringComparison.Ordinal))
+                {
+                    if (IsCloud && int.TryParse(line.AsSpan(10), out var frame) && frame is >= 0 and <= 3)
+                    { Volatile.Write(ref _oledFrame, frame); OledFrameChanged?.Invoke(frame); }
                 }
                 else replies.TryWrite(line);
+                }
             }
         }
         catch (Exception error)
@@ -340,8 +376,23 @@ internal sealed partial class MacroSerialService : IDisposable
         {
             var app = MacroHostStore.Find(id);
             if (app?.IsClock == true) { _ = MacroClockControl.ExecuteAsync(app); return; }
-            if (app is null || !File.Exists(app.Path)) return;
-            try { Process.Start(new ProcessStartInfo(app.Path) { UseShellExecute = true }); }
+            if (app is null) return;
+            try
+            {
+                if (app.IsShellApp && MacroHostStore.ValidShellApp(app.Path))
+                {
+                    if (Uri.TryCreate(app.Path, UriKind.Absolute, out var uri) && !uri.IsFile)
+                        Process.Start(new ProcessStartInfo(app.Path) { UseShellExecute = true });
+                    else
+                    {
+                        var start = new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe")) { UseShellExecute = true };
+                        start.ArgumentList.Add("shell:AppsFolder\\" + app.Path);
+                        Process.Start(start);
+                    }
+                }
+                else if (!app.IsShellApp && File.Exists(app.Path))
+                    Process.Start(new ProcessStartInfo(app.Path) { UseShellExecute = true });
+            }
             catch (Exception error) { AppLog.Write($"[MACRO APP] {app.Name}: {error.Message}"); }
         }
     }
@@ -349,6 +400,7 @@ internal sealed partial class MacroSerialService : IDisposable
     private void SetConnected(bool value)
     {
         if (_connected == value) return;
+        if (!value){Volatile.Write(ref _oledFrame, -1);HasPhysicalKeyState=false;KeyStateChanged?.Invoke(0);}
         _connected = value;
         ConnectionChanged?.Invoke(value);
     }
@@ -356,11 +408,11 @@ internal sealed partial class MacroSerialService : IDisposable
     private async Task<IReadOnlyList<string>> CommandAsync(string command, CancellationToken token)
     {
         if (_restoring) throw new InvalidOperationException(AppStrings.IsEnglish ? "A backup is being restored." : "Se restaurează o copie de siguranță.");
-        await _commandGate.WaitAsync(token);
+        await _commandGate.WaitAsync(token).ConfigureAwait(false);
         try
         {
             if (_restoring) throw new InvalidOperationException("A backup is being restored.");
-            return await CommandCoreAsync(command, token);
+            return await CommandCoreAsync(command, token).ConfigureAwait(false);
         }
         finally { _commandGate.Release(); }
     }
@@ -376,11 +428,11 @@ internal sealed partial class MacroSerialService : IDisposable
             timeout.CancelAfter(command == "DUMP" ? TimeSpan.FromSeconds(20) : TimeSpan.FromSeconds(4));
             var request = new SerialWriteRequest(Encoding.ASCII.GetBytes(command + "\n"));
             if (!writes.TryWrite(request)) throw new IOException("The Macro USB session ended.");
-            await request.Completion.Task.WaitAsync(timeout.Token);
+            await request.Completion.Task.WaitAsync(timeout.Token).ConfigureAwait(false);
             var lines = new List<string>();
             while (true)
             {
-                var line = await replies.ReadAsync(timeout.Token);
+                var line = await replies.ReadAsync(timeout.Token).ConfigureAwait(false);
                 if (line.StartsWith("ERR", StringComparison.Ordinal)) throw new InvalidOperationException(line);
                 lines.Add(line);
                 if ((command == "HELLO" && (line.StartsWith("MACROPAD RP2040", StringComparison.Ordinal) ||
@@ -402,23 +454,82 @@ internal sealed partial class MacroSerialService : IDisposable
     {
         if (!IsConnected) throw new IOException("The Macro USB configuration channel is not connected yet.");
         var lines = await CommandAsync("DUMP", token);
+        if (IsCloud && lines[0].StartsWith("CLOUDCFG ", StringComparison.Ordinal))
+            return ParseLegacyCloud(lines);
         var config = MacroConfigurationParser.Parse(lines);
+        if (IsCloud && !config.HasLightingCapabilities) config.HasAddressableLeds = false;
         Volatile.Write(ref _protocolLevel, int.Parse(lines[0].Split(' ', StringSplitOptions.RemoveEmptyEntries)[1], CultureInfo.InvariantCulture));
+        if(IsCloud) _cloudState=config;
         return config;
+    }
+
+    private static readonly string[] CloudSlots = ["b1", "b2", "b3", "knob", "cw", "ccw"];
+    private static MacroConfiguration ParseLegacyCloud(IReadOnlyList<string> lines)
+    {
+        var header = lines[0].Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (header.Length != 6 || header[1] != "1") throw new IOException("Invalid Cloud configuration.");
+        int Number(string value) => int.Parse(value, CultureInfo.InvariantCulture);
+        var config = new MacroConfiguration { TabCount = Number(header[2]), ActiveTab = Number(header[3]),
+            HasAddressableLeds = false, BuzzerEnabled = header[4] == "1", LightingEnabled = header[5] == "1", LedOutputMode = MacroLedOutputMode.ExternalOnly };
+        if (config.TabCount is < 1 or > 5 || config.ActiveTab < 1 || config.ActiveTab > config.TabCount)
+            throw new IOException("Invalid Cloud tab count.");
+        var seen = new HashSet<(int, int)>();
+        foreach (var line in lines.Skip(1).Where(line => line.StartsWith("MAP ", StringComparison.Ordinal)))
+        {
+            var p = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (p.Length != 8) throw new IOException("Invalid Cloud mapping.");
+            var tab = Number(p[1]); var slot = Number(p[2]);
+            if (tab is < 1 or > 5 || slot is < 0 or > 5 || !seen.Add((tab, slot))) throw new IOException("Invalid Cloud slot.");
+            config.Set(tab, CloudSlots[slot], new MacroAction((MacroActionType)Number(p[3]), Number(p[4]), Number(p[5]), Number(p[6]), Number(p[7])));
+        }
+        if (seen.Count != 30) throw new IOException("Incomplete Cloud configuration.");
+        return config;
+    }
+
+    internal async Task<IReadOnlyList<string>> ReadCloudConfigurationAsync()
+    {
+        if (!IsCloud || !IsConnected) throw new IOException("Octoglow Macro Cloud is disconnected.");
+        return await CommandAsync("DUMP", _stop.Token);
+    }
+
+    internal async Task SendCloudCommandAsync(string command)
+    {
+        if (!IsCloud || !IsConnected) throw new IOException("Octoglow Macro Cloud is disconnected.");
+        if (command.Length is < 1 or > 100 || command.Any(c => c is '\r' or '\n' || c > 127))
+            throw new ArgumentException("Invalid Cloud command.", nameof(command));
+        await CommandAsync(command, _stop.Token);
+    }
+
+    internal Task SaveExternalColorAsync(int tab, MacroRgbColor c) => CommandAsync($"EXTRGB {tab} {c.Red} {c.Green} {c.Blue}",_stop.Token);
+
+    internal async Task SaveOledAsync(int theme, bool pixelShift)
+    {
+        if (!IsCloud || theme is < 0 or > 20) throw new ArgumentOutOfRangeException(nameof(theme));
+        await CommandAsync($"OLED {theme} {(pixelShift ? 1 : 0)}", _stop.Token);
     }
 
     public async Task SaveMappingAsync(int tab, string slot, MacroAction action)
     {
         if (tab is < 1 or > MacroConfiguration.MaxTabs || !MacroConfiguration.Slots.Contains(slot))
             throw new ArgumentOutOfRangeException(nameof(slot));
-        await CommandAsync($"SETMAP {tab} {slot} {(int)action.Type} {action.Modifiers} {action.Key1} {action.Key2} {action.Value}", _stop.Token);
+        var wireSlot = IsCloud && !SupportsV5 ? Array.IndexOf(CloudSlots, slot).ToString(CultureInfo.InvariantCulture) : slot;
+        await CommandAsync($"SETMAP {tab} {wireSlot} {(int)action.Type} {action.Modifiers} {action.Key1} {action.Key2} {action.Value}", _stop.Token);
+        await CommandAsync("SAVE", _stop.Token);
+    }
+
+    public async Task SaveHoldMappingAsync(int tab, string slot, MacroAction action)
+    {
+        if (!SupportsV13) throw new NotSupportedException("Update the Macro firmware to configure hold actions.");
+        if (tab is < 1 or > MacroConfiguration.MaxTabs || !MacroConfiguration.Slots.Take(8).Contains(slot))
+            throw new ArgumentOutOfRangeException(nameof(slot));
+        await CommandAsync($"SETHOLD {tab} {slot} {(int)action.Type} {action.Modifiers} {action.Key1} {action.Key2} {action.Value}", _stop.Token);
         await CommandAsync("SAVE", _stop.Token);
     }
 
     public async Task SaveTabCountAsync(int count)
     {
         if (count is < 1 or > MacroConfiguration.MaxTabs) throw new ArgumentOutOfRangeException(nameof(count));
-        await CommandAsync($"SETTABCOUNT {count}", _stop.Token);
+        await CommandAsync($"{(IsCloud && !SupportsV5 ? "TABS" : "SETTABCOUNT")} {count}", _stop.Token);
         await CommandAsync("SAVE", _stop.Token);
     }
 
@@ -588,11 +699,12 @@ internal sealed partial class MacroSerialService : IDisposable
         await CommandAsync($"PACKNAME {pack} {Convert.ToHexString(bytes)}", _stop.Token);
     }
 
-    public async Task PreviewToneAsync(int frequency)
+    public async Task PreviewToneAsync(int frequency, int toneEvent)
     {
         if (!SupportsV10) throw new NotSupportedException("Update the Macro firmware for sound previews.");
         if (frequency is < 0 or > 8000) throw new ArgumentOutOfRangeException(nameof(frequency));
-        await CommandAsync($"TESTTONE {frequency}", _stop.Token);
+        try { await CommandAsync($"TESTTONE {frequency} {toneEvent}", _stop.Token); }
+        catch (InvalidOperationException) { await CommandAsync($"TESTTONE {frequency}", _stop.Token); }
     }
 
     public async Task SaveLightingOutputAsync(int output)
@@ -628,9 +740,4 @@ internal sealed partial class MacroSerialService : IDisposable
         _stop.Dispose();
         _commandGate.Dispose();
     }
-}
-
-internal static class MacroSerialBus
-{
-    internal static readonly MacroSerialService Instance = new();
 }

@@ -34,18 +34,15 @@ internal sealed partial class AudioCapture
                 device.OpenPropertyStore(StgmRead, out properties);
                 var formKey = new PropertyKey(new Guid("1DA5D803-D492-4EDD-8C23-E0C0FFE7F0CA"), 0);
                 properties.GetValue(formKey, out var form);
-                try { if (form.Vt == 19 && ((int)form.Pointer == 3 || (int)form.Pointer == 5)) source = 1; }
+                int formFactor = 10;
+                try { if (form.Vt == 19) formFactor = (int)form.Pointer; }
                 finally { PropVariantClear(ref form); }
                 // Some drivers identify the transport only in interface metadata.
                 // Unknown transport deliberately retains the physical form factor.
                 var interfaceName = ReadVolumeProperty(properties, new(new Guid("026E516E-B814-414B-83CD-856D6FEF4822"), 2));
                 var instance = ReadVolumeProperty(properties, new(new Guid("78C34FC8-104A-4ACA-9EA4-524D52996E57"), 256));
                 var metadata = ConnectedAudioAdapter(device) + " " + interfaceName + " " + instance + " " + FriendlyName(device);
-                if (metadata.Contains("Bluetooth", StringComparison.OrdinalIgnoreCase) ||
-                    metadata.Contains("BTHENUM", StringComparison.OrdinalIgnoreCase) ||
-                    metadata.Contains("BTHA2DP", StringComparison.OrdinalIgnoreCase) ||
-                    metadata.Contains("BTHLE", StringComparison.OrdinalIgnoreCase) ||
-                    metadata.Contains("BTHHFENUM", StringComparison.OrdinalIgnoreCase)) source = 2;
+                source = ClassifyVolumeSource(formFactor, FriendlyName(device), metadata);
             }
             catch { /* Volume remains usable when a driver omits optional properties. */ }
             return new MasterVolume(endpoint, Math.Clamp((int)Math.Round(scalar * 100), 0, 100), muted != 0, source);
@@ -60,6 +57,26 @@ internal sealed partial class AudioCapture
             Release(enumerator);
             if (com >= 0) CoUninitialize();
         }
+    }
+
+    // Prefer physical endpoint type over USB/radio/Bluetooth transport.
+    // Cache classification for the current endpoint; volume changes only read its level.
+    internal static int ClassifyVolumeSource(int formFactor, string name, string metadata)
+    {
+        if (formFactor is 3 or 5 or 6) return 1;
+        // Generic USB headset drivers sometimes report Speakers. Only an
+        // explicit headphone label overrides that; USB/radio alone never does.
+        string label = name.ToLowerInvariant();
+        if (label.Contains("headphone") || label.Contains("headset") ||
+            label.Contains("earphone") || label.Contains("earbud") ||
+            label.Contains("căști") || label.Contains("casti")) return 1;
+        if (formFactor is 1 or 9 || label.Contains("speaker") || label.Contains("boxe")) return 0;
+        if (metadata.Contains("Bluetooth", StringComparison.OrdinalIgnoreCase) ||
+            metadata.Contains("BTHENUM", StringComparison.OrdinalIgnoreCase) ||
+            metadata.Contains("BTHA2DP", StringComparison.OrdinalIgnoreCase) ||
+            metadata.Contains("BTHLE", StringComparison.OrdinalIgnoreCase) ||
+            metadata.Contains("BTHHFENUM", StringComparison.OrdinalIgnoreCase)) return 2;
+        return 0;
     }
 
     // The connected adapter ID exposes Bluetooth transport even when the

@@ -8,17 +8,27 @@ internal sealed class MacroHostApplication
     public int Id { get; set; }
     public string Name { get; set; } = "";
     public string Path { get; set; } = "";
+    public bool IsFile { get; set; }
+    public bool IsShellApp { get; set; }
+    public bool AutoDetected { get; set; }
     public string ClockDeviceId { get; set; } = "";
     public string ClockCommand { get; set; } = "";
     [JsonIgnore] public bool IsClock => !string.IsNullOrEmpty(ClockDeviceId);
     internal MacroHostApplication Clone() => new() { Id = Id, Name = Name, Path = Path,
-        ClockDeviceId = ClockDeviceId, ClockCommand = ClockCommand };
+        IsFile = IsFile, IsShellApp = IsShellApp, AutoDetected = AutoDetected, ClockDeviceId = ClockDeviceId, ClockCommand = ClockCommand };
 }
 
 internal sealed class MacroHostTabAppearance
 {
     public string Name { get; set; } = "";
     public int Icon { get; set; }
+}
+
+internal sealed class MacroHostTabProfile
+{
+    public int Count { get; set; } = 1;
+    public List<MacroHostTabAppearance> Tabs { get; set; } = [];
+    public bool PendingSync { get; set; }
 }
 
 internal sealed class MacroHostSettings
@@ -29,6 +39,7 @@ internal sealed class MacroHostSettings
     public int LastTabCount { get; set; } = 1;
     public List<MacroHostTabAppearance> TabAppearances { get; set; } = [];
     public bool PendingTabAppearanceSync { get; set; }
+    public Dictionary<string, MacroHostTabProfile> DeviceTabs { get; set; } = [];
     // Per USB identity. Null = no override; empty = a deleted, cleared preset.
     public Dictionary<string, string?[]> ToneNames { get; set; } = [];
 }
@@ -84,7 +95,7 @@ internal static partial class MacroHostStore
         get
         {
             lock (Gate)
-                return Settings.Applications.Where(a => !a.IsClock).Select(a => a.Clone()).ToArray();
+                return Settings.Applications.Where(a => !a.IsClock && !a.IsFile).Select(a => a.Clone()).ToArray();
         }
     }
 
@@ -242,6 +253,105 @@ internal static partial class MacroHostStore
         }
     }
 
+    private static MacroHostTabProfile Clone(MacroHostTabProfile profile) => new()
+    {
+        Count = profile.Count,
+        PendingSync = profile.PendingSync,
+        Tabs = profile.Tabs.Select(tab => new MacroHostTabAppearance { Name = tab.Name, Icon = tab.Icon }).ToList(),
+    };
+
+    private static MacroHostTabProfile DeviceProfile(string deviceId)
+    {
+        Settings.DeviceTabs ??= [];
+        if (Settings.DeviceTabs.TryGetValue(deviceId, out var profile)) return profile;
+        // Only an unambiguous single attached board can inherit the old global
+        // cache. With two boards we read their independent firmware state.
+        profile = MacroSerialBus.PresentCount == 1 && Settings.DeviceTabs.Count == 0
+            ? new MacroHostTabProfile { Count = Settings.LastTabCount,
+                PendingSync = Settings.PendingTabAppearanceSync,
+                Tabs = Settings.TabAppearances.Select(tab => new MacroHostTabAppearance
+                    { Name = tab.Name, Icon = tab.Icon }).ToList() }
+            : new MacroHostTabProfile();
+        Settings.DeviceTabs[deviceId] = profile;
+        return profile;
+    }
+
+    private static void UpdateDeviceProfile(string deviceId, Action<MacroHostTabProfile> change)
+    {
+        lock (Gate)
+        {
+            var existed = Settings.DeviceTabs.TryGetValue(deviceId, out var prior);
+            var previous = existed ? Clone(prior!) : null;
+            var profile = DeviceProfile(deviceId);
+            change(profile);
+            try { Persist(); }
+            catch
+            {
+                if (previous is not null) Settings.DeviceTabs[deviceId] = previous;
+                else Settings.DeviceTabs.Remove(deviceId);
+                throw;
+            }
+        }
+    }
+
+    internal static int DeviceTabCount(string deviceId)
+    {
+        lock (Gate) return Math.Clamp(DeviceProfile(deviceId).Count, 1, 5);
+    }
+
+    internal static bool DeviceTabSyncPending(string deviceId)
+    {
+        lock (Gate) return DeviceProfile(deviceId).PendingSync;
+    }
+
+    internal static IReadOnlyList<MacroHostTabAppearance> DeviceTabAppearances(string deviceId)
+    {
+        lock (Gate) return Clone(DeviceProfile(deviceId)).Tabs;
+    }
+
+    internal static void SetDeviceTabAppearance(string deviceId, int tab, string name, int icon)
+    {
+        if (tab is < 1 or > 5 || icon is < 0 or > 9) throw new ArgumentOutOfRangeException(nameof(tab));
+        UpdateDeviceProfile(deviceId, profile =>
+        {
+            profile.Count = Math.Max(profile.Count, tab);
+            while (profile.Tabs.Count < tab) profile.Tabs.Add(new MacroHostTabAppearance());
+            profile.Tabs[tab - 1] = new MacroHostTabAppearance { Name = name, Icon = icon };
+            profile.PendingSync = true;
+        });
+    }
+
+    internal static void RememberDeviceTabCount(string deviceId, int count) =>
+        UpdateDeviceProfile(deviceId, profile => profile.Count = Math.Clamp(count, 1, 5));
+
+    internal static void RemoveDeviceTabAppearance(string deviceId, int tab, int remainingCount) =>
+        UpdateDeviceProfile(deviceId, profile =>
+        {
+            if (tab >= 1 && tab <= profile.Tabs.Count) profile.Tabs.RemoveAt(tab - 1);
+            profile.Count = Math.Clamp(remainingCount, 1, 5);
+        });
+
+    internal static void MoveDeviceTabAppearance(string deviceId, int from, int to) =>
+        UpdateDeviceProfile(deviceId, profile =>
+        {
+            if (from < 1 || to < 1 || from > profile.Count || to > profile.Count)
+                throw new ArgumentOutOfRangeException(nameof(from));
+            while (profile.Tabs.Count < profile.Count) profile.Tabs.Add(new MacroHostTabAppearance());
+            var moved = profile.Tabs[from - 1];
+            profile.Tabs.RemoveAt(from - 1);
+            profile.Tabs.Insert(to - 1, moved);
+        });
+
+    internal static void RememberDeviceFirmwareTabs(string deviceId, Models.MacroConfiguration config) =>
+        UpdateDeviceProfile(deviceId, profile =>
+        {
+            profile.Count = config.TabCount;
+            profile.Tabs = Enumerable.Range(1, config.TabCount)
+                .Select(tab => new MacroHostTabAppearance
+                    { Name = config.GetTabName(tab), Icon = config.GetTabIcon(tab) }).ToList();
+            profile.PendingSync = false;
+        });
+
     internal static MacroHostApplication? Find(int id)
     {
         lock (Gate)
@@ -251,10 +361,11 @@ internal static partial class MacroHostStore
         }
     }
 
-    internal static MacroHostApplication Add(string name, string path)
+    internal static MacroHostApplication Add(string name, string path, bool isFile = false, bool isShellApp = false, bool autoDetected = false)
     {
-        if (!Path.IsPathFullyQualified(path) || !File.Exists(path) ||
-            !new[] { ".exe", ".lnk" }.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase))
+        if (isShellApp ? !ValidShellApp(path) || isFile :
+            !Path.IsPathFullyQualified(path) || !File.Exists(path) ||
+            (!isFile && !new[] { ".exe", ".lnk" }.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase)))
             throw new ArgumentException("Choose an existing .exe or .lnk file.", nameof(path));
         lock (Gate)
         {
@@ -263,12 +374,23 @@ internal static partial class MacroHostStore
             var next = Math.Max(Settings.NextApplicationId,
                 Settings.Applications.Count == 0 ? 1 : Settings.Applications.Max(app => app.Id) + 1);
             if (next > ushort.MaxValue) throw new InvalidOperationException("No free application IDs remain.");
-            var app = new MacroHostApplication { Id = next, Name = name.Trim(), Path = path };
+            var app = new MacroHostApplication { Id = next, Name = name.Trim(), Path = path, IsFile = isFile, IsShellApp = isShellApp, AutoDetected = autoDetected };
+            var previousNext = Settings.NextApplicationId;
             Settings.Applications.Add(app);
             Settings.NextApplicationId = next + 1;
-            Persist();
-            return app;
+            try { Persist(); }
+            catch { Settings.Applications.Remove(app); Settings.NextApplicationId = previousNext; throw; }
+            return app.Clone();
         }
+    }
+
+    internal static bool ValidShellApp(string path) => path.Length is > 0 and < 1024 &&
+        !path.Any(c => char.IsControl(c) || c == '"') && !Path.IsPathRooted(path) &&
+        (!path.Contains(':') || (Uri.TryCreate(path, UriKind.Absolute, out var uri) && !uri.IsFile));
+
+    internal static IReadOnlyList<MacroHostApplication> Files
+    {
+        get { lock (Gate) return Settings.Applications.Where(a => a.IsFile && !a.IsClock).Select(a => a.Clone()).ToArray(); }
     }
 
     internal static void Remove(int id)

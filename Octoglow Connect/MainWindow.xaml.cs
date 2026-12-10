@@ -1,4 +1,4 @@
-using System.Runtime.InteropServices;
+﻿using System.Runtime.InteropServices;
 using Microsoft.UI.Composition.SystemBackdrops;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Windowing;
@@ -115,9 +115,13 @@ public sealed partial class MainWindow : Window
     {
         ArgumentNullException.ThrowIfNull(device);
 
-        var pageType = device.Kind == DeviceKind.Macro
-            ? typeof(Devices.Macro.MacroDevicePage)
-            : typeof(DeskClockPage);
+        var pageType = device.Kind switch
+        {
+            DeviceKind.LightDuo => typeof(LightDuoPage),
+            DeviceKind.Macro => typeof(Devices.Macro.MacroDevicePage),
+            DeviceKind.MacroCloud => typeof(Devices.Macro.MacroDevicePage),
+            _ => typeof(DeskClockPage),
+        };
         var alreadyShowing = _currentRoute == "device" &&
                              string.Equals(_selectedDeviceId, device.Id, StringComparison.OrdinalIgnoreCase) &&
                              ContentFrame.CurrentSourcePageType == pageType;
@@ -130,40 +134,16 @@ public sealed partial class MainWindow : Window
             ContentFrame.Navigate(pageType, device);
     }
 
-    public void OpenDeskClockPanel(DeviceDescriptor device)
-    {
-        ArgumentNullException.ThrowIfNull(device);
-
-        if (device.Kind != DeviceKind.DeskClock)
-        {
-            NavigateToDevice(device);
-            return;
-        }
-
-        var alreadyShowing = _currentRoute == "desk-clock-panel" &&
-                             string.Equals(_selectedDeviceId, device.Id, StringComparison.OrdinalIgnoreCase) &&
-                             ContentFrame.CurrentSourcePageType == typeof(CustomizePage);
-
-        _selectedDeviceId = device.Id;
-        _currentRoute = "desk-clock-panel";
-        SelectDeviceItem(device.Id);
-        if (!alreadyShowing)
-            ContentFrame.Navigate(typeof(CustomizePage), device);
-    }
-
-    public async Task EnterTrayLowMemoryModeAsync()
+    public Task EnterTrayLowMemoryModeAsync()
     {
         if (Content is FrameworkElement root)
             root.Visibility = Visibility.Collapsed;
 
-        if (ContentFrame.Content is CustomizePage customizePage)
-            await customizePage.SuspendForTrayAsync();
+        return Task.CompletedTask;
     }
 
     public void ExitTrayLowMemoryMode()
     {
-        if (ContentFrame.Content is CustomizePage customizePage)
-            customizePage.ResumeFromTray();
 
         if (Content is FrameworkElement root)
             root.Visibility = Visibility.Visible;
@@ -290,7 +270,7 @@ public sealed partial class MainWindow : Window
         {
             Tag = device,
             Content = content,
-            Icon = new SymbolIcon(device.Kind == DeviceKind.Macro ? Symbol.Keyboard : Symbol.Clock),
+            Icon = device.Kind == DeviceKind.LightDuo ? new FontIcon { Glyph = "\uEA80", FontFamily = new Microsoft.UI.Xaml.Media.FontFamily("Segoe Fluent Icons") } : new SymbolIcon(device.Kind == DeviceKind.DeskClock ? Symbol.Clock : Symbol.Keyboard),
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
             IsEnabled = true
         };

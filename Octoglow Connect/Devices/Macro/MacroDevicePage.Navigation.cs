@@ -29,10 +29,23 @@ public sealed partial class MacroDevicePage
         .GetKeyStateForCurrentThread(VirtualKey.Shift).HasFlag(CoreVirtualKeyStates.Down);
 
     private static (string Title, string Description, string Glyph) IntegrationHeader(IntegrationPage page) =>
-        page == IntegrationPage.CustomTones
-            ? (M("Tonuri Custom", "Custom tones"),
+        page == IntegrationPage.TileManager
+            ? (M("Manager de tile-uri","Tile Manager"),M("Tema principală și activitățile prioritare ale ecranului.","The main theme and priority display activities."),"\uECA5")
+        : page == IntegrationPage.Internet
+            ? (M("Acces la internet","Internet access"),M("Sincronizarea orei prin Octoglow Connect.","Time synchronization through Octoglow Connect."),"\uE774")
+        : page == IntegrationPage.Media
+            ? ("Media Player",M("Afișează melodia și autorul pe OLED.","Show the track and artist on the OLED."),"\uE8D6")
+        : page == IntegrationPage.Notifications
+            ? (M("Notificări","Notifications"),M("Afișează notificările Windows pe OLED.","Show Windows notifications on the OLED."),"\uE7F4")
+        : page == IntegrationPage.Voice
+            ? ("Voicemeeter",M("Ieșire audio și vizualizatoare OLED.","Audio output and OLED visualizers."),"\uE767")
+        : page == IntegrationPage.CustomTones
+            ? (DeviceSettingsLabels.CustomTones,
                 M("Creează până la 5 preseturi de sunet, independente de taburile butoanelor.",
                     "Create up to 5 sound presets, independent of your button tabs."), "\uE8D6")
+        : page == IntegrationPage.Files
+            ? (M("Fișiere", "Files"), M("Deschide fișiere cu aplicația implicită, cât timp Connect rulează.",
+                "Open files with their default application while Connect is running."), "\uE8A5")
         : page == IntegrationPage.Devices
             ? (M("Dispozitive Octoglow", "Octoglow devices"),
                 M("Interacțiunea dintre Macro și celelalte dispozitive Octoglow.",
@@ -110,6 +123,7 @@ public sealed partial class MacroDevicePage
         Part<ScrollViewer>("Scroller").HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
         var close = Part<Button>("Close");
         close.Click += (_, _) => CloseMacroPanel();
+        Part<Button>("Back").Click += (_, _) => BackCloudManagerPage();
         overlay.KeyDown += (_, args) =>
         {
             if (args.Key != VirtualKey.Escape) return;
@@ -164,8 +178,14 @@ public sealed partial class MacroDevicePage
     {
         if (_macroPanel?.Child is not Grid overlay || _macroPanelContent is null) return;
         var (title, description, glyph) = _macroPanelIntegration is { } page ? IntegrationHeader(page) :
-            (M("Despre", "About"), M("Conexiunea și versiunea firmware a dispozitivului Octoglow Macro.",
-                "Connection and firmware version of your Octoglow Macro."), "\uE946");
+            (M("Despre", "About"), M($"Conexiunea și versiunea firmware a dispozitivului {DeviceTitle}.",
+                $"Connection and firmware version of your {DeviceTitle}."), "\uE946");
+        var nestedCloudPage = _macroPanelIntegration == IntegrationPage.TileManager ? _cloudPage : null;
+        if (nestedCloudPage is not null) (title, description, glyph) = (nestedCloudPage.Title, nestedCloudPage.Description, nestedCloudPage.Glyph);
+        var back = (Button)overlay.FindName("Back");
+        back.Visibility = nestedCloudPage is null ? Visibility.Collapsed : Visibility.Visible;
+        ToolTipService.SetToolTip(back, M("Înapoi", "Back"));
+        AutomationProperties.SetName(back, M("Înapoi", "Back"));
         overlay.Language = AppStrings.IsEnglish ? "en-US" : "ro-RO";
         ((TextBlock)overlay.FindName("Title")).Text = title;
         ((TextBlock)overlay.FindName("Description")).Text = description;
@@ -175,12 +195,15 @@ public sealed partial class MacroDevicePage
         ToolTipService.SetToolTip(close, closeLabel);
         AutomationProperties.SetName(close, closeLabel);
         _macroPanelContent.Children.Clear();
-        if (_macroPanelIntegration == IntegrationPage.CustomTones) RenderCustomTonePage();
+        if (_macroPanelIntegration == IntegrationPage.TileManager) RenderCloudTileManager();
+        else if (_macroPanelIntegration == IntegrationPage.CustomTones) RenderCustomTonePage();
         else if (_macroPanelIntegration == IntegrationPage.Applications) RenderApplications();
+        else if (_macroPanelIntegration == IntegrationPage.Files) RenderFiles();
         else if (_macroPanelIntegration == IntegrationPage.Devices) RenderOctoglowIntegration();
+        else if (_macroPanelIntegration is IntegrationPage.Internet or IntegrationPage.Media or IntegrationPage.Notifications or IntegrationPage.Voice) RenderCloudIntegration(_macroPanelIntegration.Value);
         else
         {
-            var serial = MacroSerialBus.Instance;
+            var serial = _serial;
             _macroPanelContent.Children.Add(Heading(M("Conexiune", "Connection")));
             _macroPanelContent.Children.Add(SettingCard("\uE71B", M("Port serial", "Serial port"), "",
                 new TextBlock { Text = serial.IsConnected ? serial.PortName : M("Neconectat", "Not connected"),
@@ -197,6 +220,8 @@ public sealed partial class MacroDevicePage
     {
         var popup = _macroPanel;
         if (popup is null) return;
+        _cloudDialog?.Hide();
+        ResetCloudManagerNavigation();
         _macroPanel = null;
         _macroPanelContent = null;
         _macroPanelStatus = null;

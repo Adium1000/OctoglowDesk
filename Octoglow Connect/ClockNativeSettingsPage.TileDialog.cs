@@ -2,6 +2,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
 
 namespace OctoglowSender;
@@ -11,34 +12,56 @@ namespace OctoglowSender;
 public sealed partial class ClockNativeSettingsPage
 {
     private ContentDialog? _tileDialog;
+    private ContentDialog? _tileChildDialog;
+    private Func<Task>? _tileSubDialogRequest;
     private CancellationTokenSource? _tileDialogCancellation;
     private SettingsSurface? _tileDialogOwner;
     private InfoBar? _dialogStatus;
     // The API keys the clock has saved, read when their tile's settings open;
     // null when they couldn't be read.
+    private ClockDeviceState? _notifCategoriesState;
+    private ClockDeviceState? _spotifyState;
     private string? _weatherKey;
     private string? _youtubeKey;
     private CancellationToken _dialogToken;
     // What stops the dialog's polls once it closes.
     private readonly List<Action> _dialogCleanups = new();
+    private readonly List<NumberBox> _dialogDurationBoxes = new();
+
+    internal static Button? FindDialogCloseButton(DependencyObject root, string label)
+    {
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child is Button button &&
+                (button.Name == "CloseButton" ||
+                 string.Equals(button.Content?.ToString(), label, StringComparison.Ordinal) ||
+                 string.Equals(AutomationProperties.GetName(button), label, StringComparison.Ordinal)))
+                return button;
+            if (FindDialogCloseButton(child, label) is { } found) return found;
+        }
+        return null;
+    }
 
     private void DismissTileDialog(SettingsSurface owner)
     {
         if (!ReferenceEquals(owner, _tileDialogOwner)) return;
         _tileDialogCancellation?.Cancel();
+        _tileChildDialog?.Hide();
         _tileDialog?.Hide();
     }
 
     private async Task ShowTileSettingsAsync(string key, Button? sourceButton = null)
     {
         if (_tileDialog is not null || XamlRoot is null) return;
+        _dialogDurationBoxes.Clear();
         var root = XamlRoot;
         var owner = Surface;
         PauseTileLineReads();
 
         // Most tiles only need room for a settings card and the 32x8 preview.
         // Keep the two editors with genuinely wide rows from being squeezed.
-        var preferredWidth = key == "6" ? 640 : 500;
+        var preferredWidth = key is "6" or "browserdownloads" or "qbittorrent" or "bambu" or "voicemeeter" ? 640 : 500;
         var width = Math.Clamp(root.Size.Width - 96, 240, preferredWidth);
         var status = new InfoBar { IsOpen = false, IsClosable = true };
         var loading = new ProgressRing { IsActive = true, Width = 32, Height = 32, Margin = new Thickness(0, 48, 0, 48) };
@@ -106,6 +129,16 @@ public sealed partial class ClockNativeSettingsPage
         scroller.Opacity = 0;
         dialog.Opened += (_, _) =>
         {
+            // ContentDialog otherwise selects the first NumberBox's value.
+            // Focus its Close button after its own initial focus pass completes.
+            dialog.Focus(FocusState.Programmatic);
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                var close = FindDialogCloseButton(dialog, dialog.CloseButtonText);
+                if (close is not null) close.Focus(FocusState.Programmatic);
+                else dialog.Focus(FocusState.Programmatic);
+                DispatcherQueue.TryEnqueue(() => { foreach (var box in _dialogDurationBoxes) box.IsTabStop = true; });
+            });
             if (!AnimationsEnabled) { scroller.Opacity = 1; return; }
             var fade = new DoubleAnimation
             {
@@ -153,7 +186,14 @@ public sealed partial class ClockNativeSettingsPage
             await FillTileSettingsAsync(key, content, loading, cancellation.Token);
             cancellation.Token.ThrowIfCancellationRequested();
             RestoreButton();
-            await dialog.ShowAsync();
+            do
+            {
+                _tileSubDialogRequest = null;
+                await dialog.ShowAsync();
+                var openSubDialog = _tileSubDialogRequest;
+                if (openSubDialog is null || cancellation.IsCancellationRequested) break;
+                await openSubDialog();
+            } while (!cancellation.IsCancellationRequested);
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         {
@@ -169,7 +209,10 @@ public sealed partial class ClockNativeSettingsPage
             root.Changed -= Resized;
             foreach (var cleanup in _dialogCleanups) cleanup();
             _dialogCleanups.Clear();
+            _dialogDurationBoxes.Clear();
             _tileDialog = null;
+            _tileChildDialog = null;
+            _tileSubDialogRequest = null;
             _tileDialogCancellation = null;
             _tileDialogOwner = null;
             _dialogStatus = null;
@@ -198,6 +241,8 @@ public sealed partial class ClockNativeSettingsPage
                     DateTime.UtcNow - _linesStateUpdatedAt < TimeSpan.FromSeconds(3)
                         ? recent : await ClockDeviceApi.GetStateAsync(_device, token);
                 _nowPlayingState = key is NowPlayingTileKey or NowPlayingPriorityKey ? await TryGetJsonAsync("/npstate", token) : null;
+                _spotifyState = key is NowPlayingTileKey or NowPlayingPriorityKey ? await TryGetJsonAsync("/spotify/state", token) : null;
+                _notifCategoriesState = key == "notif" ? await TryGetJsonAsync("/notifcategories", token) : null;
                 _weatherState = key == "4" ? await TryGetJsonAsync("/weatherstate", token) : null;
                 _weatherKey = key == "4" ? (await TryGetJsonAsync("/weatherkey", token))?.String("key") : null;
                 _youtubeKey = key == "12" ? (await TryGetJsonAsync("/socialkey?i=0", token))?.String("key") : null;
@@ -270,6 +315,7 @@ public sealed partial class ClockNativeSettingsPage
             "stopwatch" => BuildStopwatchContent,
             "timer" => BuildTimerContent,
             "volume" => BuildVolumeContent,
+            "notif" => BuildNotificationCategoryContent,
             "voicemeeter" => BuildVoicemeeterContent,
             "obs" => BuildObsContent,
             "webaccess" => BuildWebAlertsContent,
@@ -285,11 +331,11 @@ public sealed partial class ClockNativeSettingsPage
         if (content is not null)
         {
             var headingIndex = BuildTarget.Children.Count;
-            AddSection(L("Conținut", "Content"));
+            if (key != "4") AddSection(L("Conținut", "Content"));
             content(state);
             // Settings that bring headings of their own don't need the general one over them,
             // which would otherwise sit empty above the first of theirs.
-            if (BuildTarget.Children.Count > headingIndex + 1 &&
+            if (key != "4" && BuildTarget.Children.Count > headingIndex + 1 &&
                 BuildTarget.Children[headingIndex + 1] is FrameworkElement { Tag: SectionTag })
             {
                 BuildTarget.Children.RemoveAt(headingIndex);
@@ -341,7 +387,11 @@ public sealed partial class ClockNativeSettingsPage
             Value = seconds,
             SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact,
             Width = 120,
+            // Let the dialog choose its initial focus without selecting this value.
+            // Tab navigation is restored once the dialog has opened.
+            IsTabStop = false,
         };
+        _dialogDurationBoxes.Add(box);
         AutomationProperties.SetName(box, L("Durată în secunde", "Duration in seconds"));
         box.ValueChanged += (_, args) =>
         {

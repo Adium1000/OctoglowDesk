@@ -50,11 +50,15 @@ public sealed class DeskClockDiscoveryService : IDisposable
         return found.Values
             .GroupBy(endpoint => string.IsNullOrWhiteSpace(endpoint.DeviceId)
                 ? endpoint.Id : "device:" + endpoint.DeviceId, StringComparer.OrdinalIgnoreCase)
-            .Select(group => group.OrderByDescending(endpoint => endpoint.IsConfiguredAddress).First())
+            .Select(group => group.OrderByDescending(endpoint => endpoint.IsConfiguredAddress)
+                .ThenBy(endpoint => IPAddress.TryParse(endpoint.Address, out _) ? 0 : 1).First())
             .OrderByDescending(endpoint => endpoint.IsConfiguredAddress)
             .ThenBy(endpoint => ParseSortableAddress(endpoint.Address))
             .ToList();
     }
+
+    public Task<DeskClockEndpoint?> ProbeAddressAsync(string address, int port, CancellationToken token) =>
+        ProbeAsync(new DeskClockCandidate(address, port, true), token);
 
     private async Task<DeskClockEndpoint?> ProbeAsync(DeskClockCandidate candidate, CancellationToken cancellationToken)
     {
@@ -100,13 +104,17 @@ public sealed class DeskClockDiscoveryService : IDisposable
                     continue;
                 }
 
+                var product = Text(json.RootElement, "kind");
+                if (product is not null and not ("light-duo" or "clock" or "desk-clock")) continue;
+
                 return new DeskClockEndpoint(
                     candidate.Address,
                     candidate.Port,
                     candidate.IsConfiguredAddress,
                     configured.GetBoolean(),
                     Text(json.RootElement, "id"),
-                    Text(json.RootElement, "host"));
+                    Text(json.RootElement, "host"),
+                    Text(json.RootElement, "kind") == "light-duo" ? DeviceKind.LightDuo : DeviceKind.DeskClock);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -156,6 +164,12 @@ public sealed class DeskClockDiscoveryService : IDisposable
         foreach (var address in byName)
             Add(address, config.Esp32Port is > 0 and <= 65535 ? config.Esp32Port : 80, isConfigured: false);
 
+        foreach (var light in config.LightDuoDevices)
+        {
+            if (TryNormalizeConfiguredAddress(light.Address, light.Port, out var savedLight))
+                Add(savedLight.Address, savedLight.Port, isConfigured: true);
+            if (!string.IsNullOrWhiteSpace(light.Host)) Add(light.Host + ".local", light.Port, isConfigured: true);
+        }
         if (!scanLocalNetwork) return results.Values.ToList();
 
         // Provisioning belongs to discovery, not refreshing already paired devices.
@@ -259,7 +273,10 @@ public sealed record DeskClockEndpoint(
     bool IsConfiguredAddress,
     bool HasAccount,
     string? DeviceId = null,
-    string? HostName = null)
+    string? HostName = null,
+    DeviceKind Kind = DeviceKind.DeskClock)
 {
-    public string Id => $"clock:{Address.Trim().ToLowerInvariant()}:{Port}";
+    public string Id => Kind == DeviceKind.LightDuo
+        ? "light-duo:" + (DeviceId ?? $"{Address.Trim().ToLowerInvariant()}:{Port}").ToLowerInvariant()
+        : $"clock:{Address.Trim().ToLowerInvariant()}:{Port}";
 }

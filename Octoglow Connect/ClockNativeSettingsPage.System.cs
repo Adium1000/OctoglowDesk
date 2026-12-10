@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 using Windows.Storage.Pickers;
 
 namespace OctoglowSender;
@@ -51,11 +52,36 @@ public sealed partial class ClockNativeSettingsPage
         Add(SettingsCard("\uE890", L("Afișați conținutul indisponibil", "Show Unavailable Content"),
             L("Arată estompat ce nu se poate folosi acum", "Shows what cannot be used right now, dimmed"), grayed));
 
-        AddSection(L("La pornire", "On Startup"));
-        var startMode = ChoiceBox([("WiFi", "0"), ("Access Point", "1")], Str(state.Int("defaultStartMode")), 180);
-        startMode.SelectionChanged += (_, _) => QueueSetting("startmode", ChoiceValue(startMode));
-        Add(SettingsCard("\uE7E8", L("Mod de pornire implicit", "Default Start Mode"),
-            L("Ce pornește ceasul când ia curent", "What the clock starts in when it gets power"), startMode));
+        BuildStartupPreference(state);
+
+        if (state.Has("wifiAutoRetry") && state.Has("wifiRetrySec"))
+        {
+            AddSection(L("Conexiune Wi-Fi", "Wi-Fi connection"));
+            var retry = Toggle(state.Bool("wifiAutoRetry", true));
+            var interval = new NumberBox { Minimum = 30, Maximum = 300, SmallChange = 1,
+                Value = Math.Clamp(state.Int("wifiRetrySec", 30), 30, 300), Width = 42, FontSize = 14, HorizontalContentAlignment = HorizontalAlignment.Right,
+                SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Hidden, IsEnabled = retry.IsOn,
+                BorderThickness = new Thickness(0), Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent) };
+            var intervalField = new Border
+            {
+                CornerRadius = new CornerRadius(4), BorderThickness = new Thickness(1),
+                BorderBrush = Resource<Brush>("TextControlBorderBrush"), Background = Resource<Brush>("TextControlBackground"),
+                Padding = new Thickness(4, 0, 8, 0),
+                Child = Inline(interval, new TextBlock { Text = "s", VerticalAlignment = VerticalAlignment.Center },
+                    new FontIcon { Glyph = "\uE823", FontSize = 14, VerticalAlignment = VerticalAlignment.Center }),
+            };
+            var intervalCard = SettingsCard("\uE823", L("Interval de reconectare", "Retry interval"),
+                L("De la 30 la 300 de secunde", "Between 30 and 300 seconds"), intervalField);
+            intervalCard.Visibility = retry.IsOn ? Visibility.Visible : Visibility.Collapsed;
+            retry.Toggled += (_, _) => { interval.IsEnabled = retry.IsOn;
+                intervalCard.Visibility = retry.IsOn ? Visibility.Visible : Visibility.Collapsed;
+                QueueSetting("wifiautoretry", retry.IsOn ? "1" : "0"); };
+            interval.ValueChanged += (_, args) => { if (!double.IsNaN(args.NewValue) && args.NewValue >= 30 && args.NewValue <= 300)
+                QueueSetting("wifiretrysec", Str((int)args.NewValue), 350); };
+            Add(SettingsCard("\uE701", L("Reconectare Wi-Fi automată", "Automatically reconnect to Wi-Fi"),
+                L("Încearcă din nou rețeaua salvată după deconectare", "Retry the saved network after a disconnect"), retry));
+            Add(intervalCard);
+        }
 
         AddSection(L("Ora și data", "Time & Date"));
         var netTime = Toggle(state.Bool("netTimeSync", true));
@@ -88,14 +114,7 @@ public sealed partial class ClockNativeSettingsPage
 
         // The card says what it does and the page it opens is named for what it
         // holds, as in the web interface.
-        AddSection(L("Cont", "Account"));
-        var (_, accountDescription) = SectionHeader(ClockSettingsSection.Account);
-        Add(NavCard(SectionGlyph(ClockSettingsSection.Account), L("Schimbați datele de autentificare", "Change User Account Login Info"), accountDescription,
-            () => OpenSubPage(L("Datele de autentificare", "Login Info"), accountDescription, _ =>
-            {
-                BuildAccount();
-                return null;
-            })));
+        BuildAccountPreference();
 
         // The clock's own time is read again while this page is open, so what is
         // shown is what the clock says rather than what this computer thinks.
@@ -149,6 +168,29 @@ public sealed partial class ClockNativeSettingsPage
         };
     }
 
+    // Both products use the same cards for their common user settings.
+    private void BuildStartupPreference(ClockDeviceState state)
+    {
+        AddSection(L("La pornire", "On Startup"));
+        var startMode = ChoiceBox([("WiFi", "0"), ("Access Point", "1")], Str(state.Int("defaultStartMode",state.Int("startMode"))), 180);
+        startMode.SelectionChanged += (_, _) => QueueSetting("startmode", ChoiceValue(startMode));
+        Add(SettingsCard("\uE7E8", L("Mod de pornire implicit", "Default Start Mode"),
+            DeviceL("Ce pornește ceasul când ia curent", "What the clock starts in when it gets power"), startMode));
+
+    }
+    private void BuildAccountPreference()
+    {
+        AddSection(L("Cont", "Account"));
+        var (_, accountDescription) = SectionHeader(ClockSettingsSection.Account);
+        Add(NavCard(SectionGlyph(ClockSettingsSection.Account), L("Schimbați datele de autentificare", "Change User Account Login Info"), accountDescription,
+            () => OpenSubPage(L("Datele de autentificare", "Login Info"), accountDescription, _ =>
+            {
+                BuildAccount();
+                return null;
+            })));
+
+    }
+
     // ------------------------------------------------------------------ power and sleep
 
     private Action? BuildPowerPage(ClockDeviceState state)
@@ -185,13 +227,13 @@ public sealed partial class ClockNativeSettingsPage
         minutes.ValueChanged += (_, _) => Save();
         seconds.ValueChanged += (_, _) => Save();
         Add(ToggleGroup("", L("Somn automat", "Automatic Sleep"),
-            L("Stinge ecranul după o perioadă fără activitate", "Turns the display off after a spell of inactivity"), automatic,
+            DeviceL("Stinge ecranul după o perioadă fără activitate", "Turns the display off after a spell of inactivity"), automatic,
             [
                 SubRow(L("Stinge după", "Sleep after"), L("Ore : minute : secunde", "Hours : minutes : seconds"),
                     Inline(hours, Colon(), minutes, Colon(), seconds)),
             ]));
-        var note = Secondary(L("O notificare de la Octoglow Connect, o piesă redată sau pierderea conexiunii contează ca activitate și trezesc ecranul. La fel și senzorul tactil.", "A notification from Octoglow Connect, a track playing or a dropped connection all count as activity and wake the display. So does the touch sensor."));
-        AddDidYouKnow(("\uE708", L("Ce trezește ecranul", "What wakes the display"), note.Text));
+        var note = Secondary(_device?.Kind==DeviceKind.LightDuo ? L("Ieșirile se pot trezi din Connect sau cu o comandă IR de pornire. Telemetria nu anulează somnul manual.","Wake outputs from Connect or with an IR power-on command. Telemetry does not cancel manual sleep.") : L("O notificare de la Octoglow Connect, o piesă redată sau pierderea conexiunii contează ca activitate și trezesc ecranul. La fel și senzorul tactil.", "A notification from Octoglow Connect, a track playing or a dropped connection all count as activity and wake the display. So does the touch sensor."));
+        AddDidYouKnow(("\uE708", DeviceL("Ce trezește ecranul", "What wakes the display"), note.Text));
         return null;
     }
 
@@ -209,8 +251,8 @@ public sealed partial class ClockNativeSettingsPage
 
     private async Task ShowPowerOptionsAsync(ClockDeviceState state)
     {
-        if (_tileDialog is not null || XamlRoot is null) return;
-        var root = XamlRoot;
+        var root = XamlRoot ?? _panelOwner?.XamlRoot;
+        if (_tileDialog is not null || root is null) return;
         var width = Math.Clamp(root.Size.Width - 120, 280, 680);
         var content = new StackPanel { Spacing = 4 };
         var scroller = new ScrollViewer
@@ -250,13 +292,13 @@ public sealed partial class ClockNativeSettingsPage
 
         void CloseDialog() => dialog.Hide();
         content.Children.Add(PowerCard("\uE7E8", L("Opriți", "Power off"),
-            L("Se oprește tot. Țineți apăsat senzorul tactil pentru a porni ceasul înapoi.", "Everything shuts down. Hold the touch sensor to switch the clock back on."),
+            _device?.Kind==DeviceKind.LightDuo ? L("Se oprește tot. Reconectează alimentarea pentru a porni Light Duo.","Everything shuts down. Reconnect power to start Light Duo.") : L("Se oprește tot. Țineți apăsat senzorul tactil pentru a porni ceasul înapoi.", "Everything shuts down. Hold the touch sensor to switch the clock back on."),
             "off",
             L("Opriți ceasul?", "Turn the clock off?"),
-            L("Se oprește tot și aplicația pierde legătura cu el. Îl porniți înapoi ținând apăsat senzorul tactil.",
+            _device?.Kind==DeviceKind.LightDuo ? L("Conexiunea se întrerupe. Reconectează alimentarea pentru a porni Light Duo.","The connection will close. Reconnect power to start Light Duo.") : L("Se oprește tot și aplicația pierde legătura cu el. Îl porniți înapoi ținând apăsat senzorul tactil.",
               "Everything turns off and the app loses its connection. Hold the touch sensor to turn it back on."),
             L("Opriți", "Power off"),
-            L("Ceasul s-a oprit. Țineți apăsat senzorul tactil pentru a-l porni.", "The clock is off. Hold the touch sensor to switch it on."),
+            _device?.Kind==DeviceKind.LightDuo ? L("Light Duo s-a oprit. Reconectează alimentarea pentru a-l porni.","Light Duo is off. Reconnect power to start it.") : L("Ceasul s-a oprit. Țineți apăsat senzorul tactil pentru a-l porni.", "The clock is off. Hold the touch sensor to switch it on."),
             CloseDialog));
         content.Children.Add(PowerCard("\uE777", L("Reporniți", "Restart"),
             L("Ceasul repornește singur în câteva secunde.", "The clock comes back on its own in a few seconds."),
@@ -270,7 +312,7 @@ public sealed partial class ClockNativeSettingsPage
         var sleeping = state.Bool("sleeping");
         content.Children.Add(PowerCard("\uE708",
             sleeping ? L("Treziți ecranul", "Wake the screen") : L("Somn", "Sleep"),
-            sleeping ? L("Ecranul e stins acum. Se trezește și la atingere sau la o notificare.", "The display is off right now. A touch or a notification also brings it back.")
+            _device?.Kind==DeviceKind.LightDuo ? (sleeping ? L("Aprinde din nou ieșirile LED.","Wake the LED outputs.") : L("Stinge ieșirile. Le poți trezi din Connect sau cu o comandă IR de pornire.","Turn outputs off. Wake them from Connect or with an IR power-on command.")) : sleeping ? L("Ecranul e stins acum. Se trezește și la atingere sau la o notificare.", "The display is off right now. A touch or a notification also brings it back.")
                      : L("Ecranul se stinge. Se trezește la atingere sau la o notificare.", "The display goes dark. A touch or a notification brings it back."),
             sleeping ? "wake" : "sleep",
             null, null, "",
@@ -300,7 +342,7 @@ public sealed partial class ClockNativeSettingsPage
         string? confirmTitle, string? confirmMessage, string confirmAction, string done,
         Action? beforeAction = null)
     {
-        var card = ActionCard(glyph, title, description, "", null).Card;
+        var card = ActionCard(glyph, AdaptDuoText(title), AdaptDuoText(description), "", null).Card;
         card.Click += async (_, _) =>
         {
             if (beforeAction is not null)
@@ -308,7 +350,7 @@ public sealed partial class ClockNativeSettingsPage
                 beforeAction();
                 await Task.Delay(100);
             }
-            if (confirmTitle is not null && !await ConfirmAsync(confirmTitle, confirmMessage ?? "", confirmAction)) return;
+            if (confirmTitle is not null && !await ConfirmAsync(AdaptDuoText(confirmTitle), AdaptDuoText(confirmMessage ?? ""), confirmAction)) return;
             await RunActionAsync(card, token => Post(token, "/power", ("action", action)), done);
         };
         return card;
@@ -332,38 +374,47 @@ public sealed partial class ClockNativeSettingsPage
     {
         var fahrenheit = state.Int("tempunit") == 1;
 
-        AddSection(L("Stare hardware", "Hardware Status"));
-        var ram = UsageCard("", "RAM", L("Memoria de lucru folosită.", "Working memory in use."));
-        var psram = UsageCard("", "PSRAM", L("Memoria suplimentară a plăcii.", "The board's extra memory."));
-        var flash = UsageCard("", "Firmware", L("Cât din partiția aplicației ocupă firmware-ul.", "How much of the app partition the firmware takes."));
-        var temperature = UsageCard("", L("Temperatura cipului", "Chip temperature"), L("Scala merge până la 100 °C.", "The scale runs to 100 °C."));
+        AddSection(DeviceL("Stare hardware", "Hardware Status"));
+        var ram = UsageCard("", "RAM", DeviceL("Memoria de lucru folosită.", "Working memory in use."));
+        var psram = UsageCard("", "PSRAM", DeviceL("Memoria suplimentară a plăcii.", "The board's extra memory."));
+        var flash = UsageCard("", "Firmware", DeviceL("Cât din partiția aplicației ocupă firmware-ul.", "How much of the app partition the firmware takes."));
+        var temperature = UsageCard("", DeviceL("Temperatura cipului", "Chip temperature"), DeviceL("Temperatura internă raportată de cip.", "Internal temperature reported by the chip."));
+        var nvs = UsageCard("\uEDA2", DeviceL("NVS liber", "Free NVS"), DeviceL("Spațiul disponibil pentru setările ceasului.", "Space available for the clock's settings."));
+        nvs.Card.Visibility = Visibility.Collapsed;
         // Only boards that have them: until the first reading says so, they stay out.
         psram.Card.Visibility = Visibility.Collapsed;
         temperature.Card.Visibility = Visibility.Collapsed;
 
-        AddSection(L("Detalii memorie", "Memory Details"));
-        var ramFree = ValueCard("", L("RAM liber", "Free RAM"), null);
-        var largestBlock = ValueCard("", L("Cel mai mare bloc alocabil", "Largest allocatable block"), null);
-        var lowestFree = ValueCard("", L("Minim liber atins", "Lowest free reached"), null);
-        var firmwareFree = ValueCard("", L("Spațiu firmware liber", "Free firmware space"), null);
+        AddSection(DeviceL("Detalii memorie", "Memory Details"));
+        var ramFree = ValueCard("", DeviceL("RAM liber", "Free RAM"), null);
+        var largestBlock = ValueCard("", DeviceL("Cel mai mare bloc alocabil", "Largest allocatable block"), null);
+        var lowestFree = ValueCard("", DeviceL("Minim liber atins", "Lowest free reached"), null);
+        var firmwareFree = ValueCard("", DeviceL("Spațiu firmware liber", "Free firmware space"), null);
+        var settingsFree = ValueCard("", DeviceL("Spațiu pentru setări", "Settings storage"),
+            DeviceL("Intrări NVS libere din total.", "Free NVS entries out of total."));
+        var systemNvs = ValueText("–");
+        var systemNvsCard = SettingsCard("\uEDA2", DeviceL("NVS sistem", "System NVS"),
+            DeviceL("Spațiu pentru rețea și cont.", "Space for the network and account."), systemNvs);
+        systemNvsCard.Visibility = Visibility.Collapsed;
+        Add(systemNvsCard);
 
-        AddSection(L("Fluiditate afișaj", "Display Smoothness"));
-        var reset = ActionCard("\uE9D9", L("Resetați recordurile", "Reset the peaks"),
-            L("Începe din nou măsurarea celor mai lungi pauze.", "Starts measuring the longest pauses again."),
+        AddSection((_device?.Kind == DeviceKind.LightDuo ? L("Activitate hardware", "Hardware activity") : L("Fluiditate afișaj", "Display Smoothness")));
+        var reset = ActionCard("\uE9D9", DeviceL("Resetați recordurile", "Reset the peaks"),
+            DeviceL("Începe din nou măsurarea celor mai lungi pauze.", "Starts measuring the longest pauses again."),
             "", null).Card;
         Add(reset);
-        var loops = ValueCard("", L("Bucle pe secundă", "Loops per second"), L("Cât de des se redesenează matricea", "How often the matrix is redrawn"));
-        var longestPause = ValueCard("", L("Cea mai lungă pauză", "Longest pause"), L("În ultima secundă", "In the last second"));
-        var peakPause = ValueCard("", L("Record de la resetare", "Record since reset"), L("Cea mai lungă pauză înregistrată", "The longest pause recorded"));
-        var slowestRequest = ValueCard("", L("Cea mai lentă cerere", "Slowest request"), null);
-        var pageSend = ValueCard("", L("Trimiterea interfeței", "Serving the interface"),
-            L("Cât ține matricea ocupată o încărcare de pagină.", "How long a page load keeps the matrix busy."));
+        var loops = ValueCard("", DeviceL("Bucle pe secundă", "Loops per second"), (_device?.Kind == DeviceKind.LightDuo ? L("Buclele de control pe secundă", "Main control loop iterations per second") : L("Cât de des se redesenează matricea", "How often the matrix is redrawn")));
+        var longestPause = ValueCard("", DeviceL("Cea mai lungă pauză", "Longest pause"), DeviceL("În ultima secundă", "In the last second"));
+        var peakPause = ValueCard("", DeviceL("Record de la resetare", "Record since reset"), DeviceL("Cea mai lungă pauză înregistrată", "The longest pause recorded"));
+        var slowestRequest = ValueCard("", DeviceL("Cea mai lentă cerere", "Slowest request"), null);
+        var pageSend = ValueCard("", DeviceL("Trimiterea interfeței", "Serving the interface"),
+            (_device?.Kind == DeviceKind.LightDuo ? L("Durata de servire a interfeței web", "Time spent serving the web interface") : L("Cât ține matricea ocupată o încărcare de pagină.", "How long a page load keeps the matrix busy.")));
 
-        AddSection(L("Sistem", "System"));
-        var chip = ValueCard("", L("Cip", "Chip"), null);
-        var frequency = ValueCard("", L("Frecvență CPU", "CPU Frequency"), null);
-        var cores = ValueCard("", L("Nuclee", "Cores"), null);
-        var flashSize = ValueCard("", L("Memorie flash", "Flash Memory"), null);
+        AddSection(DeviceL("Sistem", "System"));
+        var chip = ValueCard("", DeviceL("Cip", "Chip"), null);
+        var frequency = ValueCard("", DeviceL("Frecvență CPU", "CPU Frequency"), null);
+        var cores = ValueCard("", DeviceL("Nuclee", "Cores"), null);
+        var flashSize = ValueCard("", DeviceL("Memorie flash", "Flash Memory"), null);
 
         void Update(ClockDeviceState hardware)
         {
@@ -389,12 +440,24 @@ public sealed partial class ClockNativeSettingsPage
             largestBlock.Text = Bytes(hardware.Double("heapMaxAlloc"));
             lowestFree.Text = Bytes(hardware.Double("heapMinFree"));
             firmwareFree.Text = Bytes(sketchFree);
+            var freeEntries = hardware.Int("nvsFreeEntries"); var totalEntries = hardware.Int("nvsTotalEntries");
+            nvs.Card.Visibility = totalEntries > 0 ? Visibility.Visible : Visibility.Collapsed;
+            if (totalEntries > 0)
+            {
+                nvs.Bar.Value = Math.Clamp(100.0 * freeEntries / totalEntries, 0, 100);
+                nvs.Value.Text = $"{Math.Round(nvs.Bar.Value)}% · {freeEntries:N0} / {totalEntries:N0} " + DeviceL("intrări", "entries");
+            }
+            settingsFree.Text = totalEntries > 0
+                ? $"{Math.Round(100.0 * freeEntries / totalEntries)}% · {freeEntries:N0} / {totalEntries:N0} " + DeviceL("intrări", "entries") : "–";
+            var systemFree = hardware.Int("systemNvsFreeEntries"); var systemTotal = hardware.Int("systemNvsTotalEntries");
+            systemNvsCard.Visibility = systemTotal > 0 ? Visibility.Visible : Visibility.Collapsed;
+            if (systemTotal > 0) systemNvs.Text = $"{Math.Round(100.0 * systemFree / systemTotal)}% · {systemFree:N0} / {systemTotal:N0} " + DeviceL("intrări", "entries");
 
             loops.Text = hardware.Int("loopsPerSec").ToString("N0", CultureInfo.CurrentCulture);
             longestPause.Text = Microseconds(hardware.Double("loopMaxUs"));
             peakPause.Text = Microseconds(hardware.Double("loopMaxUsEver"));
             var uri = hardware.String("httpMaxUri");
-            slowestRequest.Text = uri.Length > 0 ? $"{Microseconds(hardware.Double("httpMaxUs"))} · {uri}" : L("Nicio cerere încă", "No request yet");
+            slowestRequest.Text = uri.Length > 0 ? $"{Microseconds(hardware.Double("httpMaxUs"))} · {uri}" : DeviceL("Nicio cerere încă", "No request yet");
             pageSend.Text = Microseconds(hardware.Double("pageUs"));
 
             chip.Text = hardware.String("chip", "-");
@@ -427,7 +490,7 @@ public sealed partial class ClockNativeSettingsPage
         }
         reset.Click += async (_, _) =>
         {
-            await RunActionAsync(reset, token => Post(token, "/hwreset"), L("Recordurile au fost resetate.", "The peaks were reset."));
+            await RunActionAsync(reset, token => Post(token, "/hwreset"), DeviceL("Recordurile au fost resetate.", "The peaks were reset."));
             Tick();
         };
         timer.Tick += (_, _) => Tick();
@@ -487,9 +550,10 @@ public sealed partial class ClockNativeSettingsPage
     // writes the file itself (GET /backup), with every setting it keeps in the
     // parts asked for. Personalisation is ticked to begin with; the connection
     // and the user carry passwords, so they go in only when asked for.
-    private static (string Key, string Glyph, string Title, string Description, bool Ticked)[] BackupParts() =>
+    private (string Key, string Glyph, string Title, string Description, bool Ticked)[] BackupParts() =>
     [
         ("custom", "\uE790", L("Personalizare", "Personalization"),
+            _device?.Kind == DeviceKind.LightDuo ? L("Benzi LED, culori, sunete, IR, limbă, temă și preferințe", "LED strips, colors, sounds, IR, language, theme and preferences") :
             L("Tile-uri, API-uri, fonturi, iconițe, sunete, senzor tactil, limbă, temă și preferințe",
               "Tiles, API keys, fonts, icons, sounds, touch sensor, language, theme and preferences"), true),
         ("conn", "\uE701", L("Conexiune", "Connection"),
@@ -503,19 +567,19 @@ public sealed partial class ClockNativeSettingsPage
     private void BuildBackup()
     {
         var export = ActionCard("\uE896", L("Exportați setările curente", "Export Current Settings"),
-            L("Descărcați un fișier cu setările curente", "Download a file with the current settings"),
+            L("Salvați o copie a setărilor ceasului", "Save a copy of the clock settings"),
             "", null).Card;
         export.Click += async (_, _) => await ExportBackupAsync(export);
         Add(export);
 
         var restore = ActionCard("\uE898", L("Încărcați un backup", "Upload a Backup"),
-            L("Restaurați setările dintr-un fișier de backup", "Restore settings from a backup file"),
+            L("Reveniți la setările salvate într-un backup", "Restore settings from a backup"),
             "", null).Card;
         restore.Click += async (_, _) => await RestoreBackupAsync(restore);
         Add(restore);
 
         var factory = ActionCard("\uE777", L("Resetați la setările din fabrică", "Reset to Factory Settings"),
-            L("Ștergeți toate setările, WiFi și contul de acces", "Erase all settings, WiFi and the access account"),
+            L("Reveniți la setările implicite din fabrică", "Restore the factory default settings"),
             "", null).Card;
         factory.Click += async (_, _) =>
         {
@@ -533,8 +597,10 @@ public sealed partial class ClockNativeSettingsPage
     private async Task ExportBackupAsync(Button button)
     {
         Surface.Status.IsOpen = false;
-        var parts = await ChooseBackupPartsAsync();
-        if (parts is null) return;
+        var selection = await ChooseBackupPartsAsync();
+        if (selection is null) return;
+        var (parts, omitSecrets) = selection.Value;
+        if (omitSecrets && !await SupportsRedactedBackupAsync()) return;
         button.IsEnabled = false;
         try
         {
@@ -551,12 +617,26 @@ public sealed partial class ClockNativeSettingsPage
             }
             var file = JsonNode.Parse(text) as JsonObject
                        ?? throw new InvalidOperationException(L("Ceasul a trimis un backup pe care aplicația nu-l poate citi.", "The clock sent a backup this app can't read."));
+            if (file["complete"]?.GetValue<bool>() == false)
+                throw new InvalidOperationException(L("Backup-ul este incomplet: unele date nu au putut fi citite de pe ceas.",
+                    "The backup is incomplete because some clock data could not be read."));
+            if (omitSecrets && file["nvs"] is JsonObject namespaces)
+            {
+                namespaces.Remove("wifi"); namespaces.Remove("apcfg"); namespaces.Remove("auth");
+                if (namespaces["settings"] is JsonObject settings)
+                {
+                    settings.Remove("wxApiKey");
+                    settings.Remove("socK0");
+                }
+            }
             // The date goes in next to the version, where someone opening the file looks.
             var backup = new JsonObject
             {
                 ["device"] = file["device"]?.DeepClone(),
                 ["backupFormat"] = file["backupFormat"]?.DeepClone(),
                 ["firmwareVersion"] = file["firmwareVersion"]?.DeepClone(),
+                ["settingsSource"] = file["settingsSource"]?.DeepClone(),
+                ["omitSecrets"] = omitSecrets,
                 ["exportedAt"] = DateTime.UtcNow.ToString("o", Inv),
                 ["parts"] = file["parts"]?.DeepClone(),
                 ["nvs"] = file["nvs"]?.DeepClone(),
@@ -568,7 +648,10 @@ public sealed partial class ClockNativeSettingsPage
             var target = await picker.PickSaveFileAsync();
             if (target is null) return;
             await File.WriteAllTextAsync(target.Path, BackupText(backup));
-            ShowSuccess(L("Setările au fost salvate în ", "Settings saved to ") + target.Name);
+            if (file["settingsSource"]?.GetValue<string>() == "live")
+                ShowError(L("Backup-ul a fost salvat din memoria curentă, dar salvarea permanentă nu este confirmată.",
+                            "The backup was saved from current memory, but permanent storage has not been confirmed."));
+            else ShowSuccess(L("Setările au fost salvate în ", "Settings saved to ") + target.Name);
         }
         catch (Exception error)
         {
@@ -586,8 +669,30 @@ public sealed partial class ClockNativeSettingsPage
             backup.ToJsonString(new JsonSerializerOptions { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping }),
             "\\[\\r?\\n\\s+(\"[a-z0-9]+\"),\\r?\\n\\s+([^\\r\\n]+)\\r?\\n\\s+\\]", "[$1, $2]");
 
+    private async Task<bool> SupportsRedactedBackupAsync()
+    {
+        try
+        {
+            var text = await ClockDeviceApi.GetTextAsync(_device, "/backupcapabilities", CancellationToken.None);
+            if (JsonNode.Parse(text)?["redactedRestore"]?.GetValue<bool>() == true) return true;
+        }
+        catch (HttpRequestException error) when (error.StatusCode == System.Net.HttpStatusCode.NotFound)
+        {
+            ShowError(L("Actualizați firmware-ul pentru backup-uri fără date secrete.", "Update the firmware to use backups without secrets."));
+            return false;
+        }
+        catch (Exception error)
+        {
+            ShowError(L("Nu s-a putut verifica compatibilitatea backupului. Verificați conexiunea și încercați din nou.",
+                "Could not check backup compatibility. Check the connection and try again.") + " " + FriendlyError(error));
+            return false;
+        }
+        ShowError(L("Firmware-ul nu acceptă backup-uri fără date secrete.", "The firmware does not support backups without secrets."));
+        return false;
+    }
+
     // Which parts go in the file, or null when the dialog is cancelled.
-    private async Task<List<string>?> ChooseBackupPartsAsync()
+    private async Task<(List<string> Parts, bool OmitSecrets)?> ChooseBackupPartsAsync()
     {
         var root = XamlRoot ?? _panelOwner?.XamlRoot;
         if (root is null) return null;
@@ -600,6 +705,12 @@ public sealed partial class ClockNativeSettingsPage
             boxes.Add((part.Key, box));
             rows.Children.Add(SettingsCard(part.Glyph, part.Title, part.Description, box));
         }
+        var omit = new CheckBox { Content = L("Backup fără date secrete", "Backup without secrets"), Margin = new Thickness(0, 10, 0, 0) };
+        rows.Children.Add(omit);
+        rows.Children.Add(new TextBlock { Text = _device?.Kind == DeviceKind.LightDuo ? L("Exclude conexiunea și contul. La restaurare le păstrează pe cele existente pe Light Duo.", "Excludes the network and account. Restoring keeps those already on Light Duo.") : L("Exclude cheile API, parolele Wi-Fi și contul. La restaurare păstrează cheile existente pe ceas.",
+            "Excludes API keys, Wi-Fi passwords and the account. Restoring keeps the clock's existing keys."), TextWrapping = TextWrapping.Wrap });
+        rows.Children.Add(new TextBlock { Text = L("Backup-ul poate conține chei API, parole și date de autentificare. Păstrați-l într-un loc sigur.",
+            "A backup can contain API keys, passwords and sign-in data. Keep it somewhere safe."), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 10, 0, 0) });
         var dialog = new ContentDialog
         {
             XamlRoot = root,
@@ -610,7 +721,14 @@ public sealed partial class ClockNativeSettingsPage
             DefaultButton = ContentDialogButton.Primary,
             RequestedTheme = ThemeSource.ActualTheme,
         };
-        void Refresh() => dialog.IsPrimaryButtonEnabled = boxes.Any(entry => entry.Box.IsChecked == true);
+        void Refresh()
+        {
+            bool redacted = omit.IsChecked == true;
+            foreach (var entry in boxes) entry.Box.IsEnabled = !redacted || entry.Key == "custom";
+            dialog.IsPrimaryButtonEnabled = boxes.Any(entry => entry.Box.IsChecked == true && (!redacted || entry.Key == "custom"));
+        }
+        omit.Checked += (_, _) => Refresh();
+        omit.Unchecked += (_, _) => Refresh();
         foreach (var (_, box) in boxes)
         {
             box.Checked += (_, _) => Refresh();
@@ -625,7 +743,8 @@ public sealed partial class ClockNativeSettingsPage
         {
             return null;
         }
-        return boxes.Where(entry => entry.Box.IsChecked == true).Select(entry => entry.Key).ToList();
+        bool omitSecrets = omit.IsChecked == true;
+        return (boxes.Where(entry => entry.Box.IsChecked == true && (!omitSecrets || entry.Key == "custom")).Select(entry => entry.Key).ToList(), omitSecrets);
     }
 
     private async Task RestoreBackupAsync(Button button)
@@ -654,6 +773,13 @@ public sealed partial class ClockNativeSettingsPage
                 ShowError(L("Acest fișier nu este un backup Octoglow.", "This file isn't an Octoglow backup."));
                 return;
             }
+            if (backup["complete"] is JsonValue complete && complete.TryGetValue<bool>(out var isComplete) && !isComplete)
+            {
+                ShowError(L("Fișierul de backup este incomplet.", "The backup file is incomplete."));
+                return;
+            }
+            if (backup["omitSecrets"] is JsonValue redacted && redacted.TryGetValue<bool>(out var isRedacted) && isRedacted &&
+                !await SupportsRedactedBackupAsync()) return;
             var version = backup["firmwareVersion"] is JsonValue versionValue && versionValue.TryGetValue<string>(out var versionText) ? versionText : "?";
 
             // Format 2 is the clock's own file and goes back whole; format 1 is
@@ -671,7 +797,7 @@ public sealed partial class ClockNativeSettingsPage
                     ShowError(L("Fișierul de backup nu conține setări.", "The backup file has no settings in it."));
                     return;
                 }
-                body = new JsonObject { ["backupFormat"] = 2, ["nvs"] = nvs.DeepClone() }.ToJsonString();
+                body = new JsonObject { ["backupFormat"] = 2, ["omitSecrets"] = backup["omitSecrets"]?.DeepClone(), ["nvs"] = nvs.DeepClone() }.ToJsonString();
                 message = L($"Se aplică {string.Join(", ", names)} din {file.Name} (firmware {version}). Ceasul repornește după aceea.",
                             $"{string.Join(", ", names)} from {file.Name} (firmware {version}) will be applied. The clock restarts afterwards.");
                 if (nvs.ContainsKey("wifi"))

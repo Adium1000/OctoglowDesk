@@ -15,7 +15,7 @@ public sealed partial class MacroDevicePage
     private bool _tabMutationInProgress;
     private int _selectedTab = 1;
     private int _editingCustomTonePack = 1;
-    private enum IntegrationPage { Overview, Devices, Applications, CustomTones }
+    private enum IntegrationPage { Overview, Devices, Applications, Files, CustomTones, Internet, Media, Notifications, Voice, TileManager }
     private IntegrationPage _integrationPage;
     private static string M(string ro, string en) => AppStrings.IsEnglish ? en : ro;
 
@@ -23,6 +23,8 @@ public sealed partial class MacroDevicePage
     {
         if (!_isLoaded) return;
         UpdateConnectionStatus();
+        ++_studioViewGeneration;
+        _studioRetryAfter = default;
         if (connected) _ = LoadMacroConfigurationAsync();
         else { _configuration = null; ApplyHardwareVariant(); UpdateLedPreview(); RenderMacroSection(); }
     });
@@ -31,7 +33,7 @@ public sealed partial class MacroDevicePage
     {
         if (!_isLoaded) return;
         UpdateConnectionStatus();
-        if (!MacroSerialBus.Instance.IsConnected) RenderMacroSection();
+        if (!_serial.IsConnected) RenderMacroSection();
     });
 
     private void OnSerialTabChanged(int tab) => DispatcherQueue.TryEnqueue(() =>
@@ -40,34 +42,47 @@ public sealed partial class MacroDevicePage
         var changed = _selectedTab != tab;
         _configuration.ActiveTab = tab;
         _selectedTab = tab;
+        UpdateCloudOled();
         UpdateLedPreview();
         if (changed && _isLoaded && MacroNavigation.SelectedItem == ButtonsItem) RenderMacroSection();
     });
 
-    private void OnSerialInput(string slot) => DispatcherQueue.TryEnqueue(() =>
-    {
-        if (!_isLoaded) return;
-        if (slot == "knob") SetKnobPressed(true);
-        else if (slot is "cw" or "ccw") AnimateKnobRotate(slot == "cw" ? 1 : -1);
-        else SetKeyPressed(slot, true);
-        _ = ClearInputHighlightAsync(slot);
-    });
+    private readonly MacroPreviewMailbox _previewMailbox=new();
+    private DispatcherTimer? _inputFrameTimer;
+    private void OnSerialKeyState(int mask)=>_previewMailbox.Keys(mask);
+    private void OnSerialInput(string slot)=>_previewMailbox.Input(slot,_serial.HasPhysicalKeyState);
+    private void DrainPreviewInput(){
+        var (rotation,keys,legacy)=_previewMailbox.Drain();
+        if(rotation!=0)AnimateKnobRotate(rotation);
+        if(keys>=0){for(int i=0;i<7;i++)SetKeyPressed($"b{i+1}",(keys&(1<<i))!=0);SetKnobPressed((keys&128)!=0);}
+        foreach(var slot in legacy){if(slot=="knob")SetKnobPressed(true);else SetKeyPressed(slot,true);var generation=++_inputPulseSequence;_inputPulses[slot]=generation;_=ClearInputHighlightAsync(slot,generation);}
+    }
 
-    private async Task ClearInputHighlightAsync(string slot)
+    private readonly Dictionary<string, int> _inputPulses = new();
+    private int _inputPulseSequence;
+    private async Task ClearInputHighlightAsync(string slot, int generation)
     {
-        await Task.Delay(180);
-        DispatcherQueue.TryEnqueue(() =>
-        {
-            if (!_isLoaded) return;
-            if (slot == "knob") SetKnobPressed(false);
-            else SetKeyPressed(slot, false);
-        });
+        await Task.Delay(280);
+        bool Current() => _isLoaded && !_serial.HasPhysicalKeyState && _inputPulses.TryGetValue(slot,out var latest) && latest==generation;
+        if(!Current())return;
+        var key=slot=="knob"?EncoderBorder:_keysById?.GetValueOrDefault(slot);
+        if(key?.BorderBrush is SolidColorBrush brush && MotionSettings.AnimationsEnabled){
+            var fade=new Microsoft.UI.Xaml.Media.Animation.DoubleAnimation{
+                From=1,To=0,Duration=new Duration(TimeSpan.FromMilliseconds(160)),EnableDependentAnimation=true};
+            Microsoft.UI.Xaml.Media.Animation.Storyboard.SetTarget(fade,brush);
+            Microsoft.UI.Xaml.Media.Animation.Storyboard.SetTargetProperty(fade,"Opacity");
+            var storyboard=new Microsoft.UI.Xaml.Media.Animation.Storyboard();storyboard.Children.Add(fade);storyboard.Begin();
+            await Task.Delay(160);storyboard.Stop();
+        }
+        if(!Current())return;
+        _inputPulses.Remove(slot);
+        if(slot=="knob")SetKnobPressed(false);else SetKeyPressed(slot,false);
     }
 
     private async Task LoadMacroConfigurationAsync()
     {
         if (!_isLoaded || _loadingConfiguration) return;
-        if (!MacroSerialBus.Instance.IsConnected)
+        if (!_serial.IsConnected)
         {
             _configuration = null;
             UpdateLedPreview();
@@ -78,22 +93,22 @@ public sealed partial class MacroDevicePage
         RenderMacroSection();
         try
         {
-            _configuration = await MacroSerialBus.Instance.ReadConfigurationAsync();
+            _configuration = await _serial.ReadConfigurationAsync();
             await LoadLocalToneNamesAsync(_configuration);
-            var savedTabs = MacroHostStore.TabAppearances;
-            if (!MacroSerialBus.Instance.SupportsV8 || MacroHostStore.PendingTabAppearanceSync)
+            var savedTabs = MacroHostStore.DeviceTabAppearances(_serial.DeviceId);
+            if (!_serial.SupportsV8 || MacroHostStore.DeviceTabSyncPending(_serial.DeviceId))
                 for (var tab = 1; tab <= Math.Min(_configuration.TabCount, savedTabs.Count); tab++)
                     _configuration.SetTabIdentity(tab, savedTabs[tab - 1].Name, savedTabs[tab - 1].Icon);
-            if (MacroSerialBus.Instance.SupportsV8)
+            if (_serial.SupportsV8)
             {
-                if (MacroHostStore.PendingTabAppearanceSync)
+                if (MacroHostStore.DeviceTabSyncPending(_serial.DeviceId))
                 {
                     try { await SyncTabAppearancesAsync(_configuration); }
                     catch (Exception error) { ShowMacroMessage(InfoBarSeverity.Warning, error.Message); }
                 }
-                else MacroHostStore.RememberFirmwareTabAppearances(_configuration);
+                else MacroHostStore.RememberDeviceFirmwareTabs(_serial.DeviceId, _configuration);
             }
-            else MacroHostStore.RememberTabCount(_configuration.TabCount);
+            else MacroHostStore.RememberDeviceTabCount(_serial.DeviceId, _configuration.TabCount);
             _selectedTab = Math.Clamp(_configuration.ActiveTab, 1, _configuration.TabCount);
             ApplyHardwareVariant();
         }
@@ -113,27 +128,32 @@ public sealed partial class MacroDevicePage
     {
         if (!_isLoaded) return;
         var index = sender.SelectedItem == LedItem ? 1 : sender.SelectedItem == BuzzerItem ? 2 :
-            sender.SelectedItem == IntegrationsItem ? 3 : 0;
+            sender.SelectedItem == IntegrationsItem ? 3 : sender.SelectedItem == DisplayItem ? 4 : 0;
         var previous = _macroSectionIndex;
         _macroSectionIndex = index;
         _integrationPage = IntegrationPage.Overview;
         MacroContentScroll.ChangeView(null, 0, null);
         RenderMacroSection();
-        if (index != previous) AnimateMacroNavigation(index > previous);
+        // Display is visually second on Cloud; section IDs are also used by
+        // asynchronous settings saves, so keep them stable and map only motion.
+        int VisualIndex(int section) => !IsCloud ? section : section == 4 ? 1 : section == 0 ? 0 : section + 1;
+        if (index != previous) AnimateMacroNavigation(VisualIndex(index) > VisualIndex(previous));
     }
 
     private void RenderMacroSection()
     {
         if (!_isLoaded || ContentHost is null) return;
+        UpdateCloudOled();
         if (_macroPanel is not null) { RebuildMacroPanel(); return; }
         ResetMacroNavigationMotion();
         ContentHost.Children.Clear();
+        if (MacroNavigation.SelectedItem == DisplayItem) { if(_integrationPage==IntegrationPage.TileManager){if(_cloudManagerPage is null)ContentHost.Children.Add(CreateIntegrationHeader(IntegrationPage.TileManager));RenderCloudTileManager();}else RenderDisplaySettings(); return; }
         if (MacroNavigation.SelectedItem == IntegrationsItem)
         {
             RenderIntegrations();
             return;
         }
-        if (!MacroSerialBus.Instance.IsConnected)
+        if (!_serial.IsConnected)
         {
             ContentHost.Children.Add(Explanation(M("Configurarea se conectează automat la Octoglow Macro. Tastele HID funcționează și fără Connect.",
                 "Configuration connects to Octoglow Macro automatically. HID keys also work without Connect.")));
@@ -146,6 +166,10 @@ public sealed partial class MacroDevicePage
                 HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 28, 0, 28) });
             return;
         }
+        if (IsCloud && !_serial.SupportsV13)
+            ContentHost.Children.Add(Explanation(M(
+                "Instalează firmware-ul Cloud actualizat pentru tonuri, iluminare, apăsare lungă și backup. Configurarea apăsării funcționează și cu firmware-ul inițial.",
+                "Install the updated Cloud firmware for tones, lighting, hold actions and backups. Press mappings also work with the initial firmware.")));
         if (MacroNavigation.SelectedItem == LedItem) RenderLed();
         else if (MacroNavigation.SelectedItem == BuzzerItem)
         {
@@ -162,6 +186,38 @@ public sealed partial class MacroDevicePage
     private void ApplyHardwareVariant()
     {
         var hasEncoder = _configuration?.HasEncoder ?? true;
+        foreach (var key in new[] { KeyB4, KeyB5, KeyB6, KeyB7 })
+            key.Visibility = IsCloud ? Visibility.Collapsed : Visibility.Visible;
+        if(IsCloud && _configuration?.HasTouchSensor==true){
+            KeyB4.Visibility=Visibility.Visible;Grid.SetRow(KeyB4,0);Grid.SetColumn(KeyB4,2);
+            KeyB4.Width=18;KeyB4.Height=68;KeyB4.CornerRadius=new CornerRadius(7,2,2,7);
+            KeyB4.Background = (Brush)Application.Current.Resources["CardBackgroundFillColorDefaultBrush"];
+            KeyB4.BorderThickness = new Thickness(1);
+            KeyB4.HorizontalAlignment=HorizontalAlignment.Right;KeyB4.VerticalAlignment=VerticalAlignment.Center;KeyB4.Margin=new Thickness(0,0,-30,0);
+            var touchLabel=(TextBlock)KeyB4.Child;touchLabel.FontSize=10;
+            touchLabel.RenderTransformOrigin=new Windows.Foundation.Point(.5,.5);
+            touchLabel.RenderTransform=new RotateTransform{Angle=90};
+        }
+        CloudOled.Visibility = IsCloud ? Visibility.Visible : Visibility.Collapsed;
+        LedPreview.Visibility = IsCloud ? Visibility.Collapsed : Visibility.Visible;
+        Grid.SetRow(EncoderBorder, 0);
+        foreach (var key in new[] { KeyB1, KeyB2, KeyB3 }) Grid.SetRow(key, IsCloud ? 1 : 0);
+        Grid.SetRow(CloudOled, 0);
+        // Do not leave a collapsed item in SelectorBar's selectable collection.
+        if (IsCloud && !MacroNavigation.Items.Contains(DisplayItem)) MacroNavigation.Items.Insert(0, DisplayItem);
+        else if (!IsCloud && MacroNavigation.Items.Contains(DisplayItem)) MacroNavigation.Items.Remove(DisplayItem);
+        DisplayItem.Visibility = Visibility.Visible;
+        if (MacroNavigation.SelectedItem is null || (!IsCloud && MacroNavigation.SelectedItem == DisplayItem))
+            MacroNavigation.SelectedItem = ButtonsItem;
+        _tabsFullWidth = 0;
+        Grid.SetColumn(EncoderBorder, IsCloud ? 2 : 3);
+        if (IsCloud && HardwareGrid.ColumnDefinitions.Count == 4) HardwareGrid.ColumnDefinitions.RemoveAt(3);
+        else if (!IsCloud && HardwareGrid.ColumnDefinitions.Count == 3)
+            HardwareGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        HardwareGrid.ColumnSpacing = IsCloud ? 12 : 14;
+        CloudOled.Width = (88 * 2 + HardwareGrid.ColumnSpacing) * 0.75;
+        CloudOled.Height = (CloudOled.Width-4)/4+4;
+        UpdateCloudOled();
         EncoderLabel.Text = hasEncoder ? "K1" : "B8";
         EncoderNotch.Visibility = hasEncoder ? Visibility.Visible : Visibility.Collapsed;
         EncoderBorder.CornerRadius = new CornerRadius(hasEncoder ? 44 : 16);
@@ -264,11 +320,11 @@ public sealed partial class MacroDevicePage
                 while (requested != confirmed)
                 {
                     // Do not replay a stale drag after a disconnect/reload.
-                    if (!ReferenceEquals(configuration, _configuration) || !MacroSerialBus.Instance.IsConnected) return;
+                    if (!ReferenceEquals(configuration, _configuration) || !_serial.IsConnected) return;
                     var next = requested;
                     await send(next);
                     confirmed = next;
-                    await Task.Delay(150);
+                    await Task.Delay(60);
                 }
             }
             catch (Exception error)
@@ -296,7 +352,7 @@ public sealed partial class MacroDevicePage
 
     private void ShowMacroMessage(InfoBarSeverity severity, string message)
     {
-        var status = _macroPanelStatus ?? MacroStatus;
+        var status = _cloudDialogStatus ?? _macroPanelStatus ?? MacroStatus;
         status.Severity = severity;
         status.Title = severity == InfoBarSeverity.Error ? M("Nu s-a putut finaliza", "Could not complete") :
             M("Octoglow Macro", "Octoglow Macro");
@@ -331,10 +387,15 @@ public sealed partial class MacroDevicePage
             (M("LED adresabil + LED-uri externe", "Addressable + external LEDs"), 0),
             (M("LED adresabil", "Addressable LED"), 1),
         };
-        if (MacroSerialBus.Instance.SupportsV7)
+        if (_serial.SupportsV7)
             modes.Add((M("Doar LED-uri externe", "External LEDs only"), 2));
+        if (!config.HasAddressableLeds) modes.RemoveAll(mode => mode.Value is 0 or 1);
+        if (!config.HasExternalOutput) modes.RemoveAll(mode => mode.Value is 0 or 2);
+        for (var i = 0; i < modes.Count; i++)
+            if (modes[i].Value == 2) modes[i] = (OutputLabel(false), 2);
+            else if (modes[i].Value == 0) modes[i] = (OutputLabel(true) + " + " + OutputLabel(false), 0);
         var outputMode = Choices(modes.ToArray(), config.LightingEnabled ? (int)config.LedOutputMode : -1);
-        outputMode.IsEnabled = MacroSerialBus.Instance.SupportsV7;
+        outputMode.IsEnabled = _serial.SupportsV7;
         outputMode.SelectionChanged += async (_, _) =>
         {
             var next = Selected(outputMode);
@@ -342,23 +403,28 @@ public sealed partial class MacroDevicePage
             outputMode.IsEnabled = false;
             try
             {
-                if (MacroSerialBus.Instance.SupportsV10)
-                    await MacroSerialBus.Instance.SaveLightingOutputAsync(next + 1);
+                if (_serial.SupportsV10)
+                    await _serial.SaveLightingOutputAsync(next + 1);
                 else
                 {
                     // Old firmware: reflect each acknowledged change so a partial failure
                     // cannot leave Connect reporting an output that was never enabled.
                     if (next >= 0)
                     {
-                        await MacroSerialBus.Instance.SaveLedOutputModeAsync((MacroLedOutputMode)next);
+                        await _serial.SaveLedOutputModeAsync((MacroLedOutputMode)next);
                         config.LedOutputMode = (MacroLedOutputMode)next;
                     }
-                    await MacroSerialBus.Instance.SaveLightingEnabledAsync(next >= 0);
+                    await _serial.SaveLightingEnabledAsync(next >= 0);
                 }
                 if (next >= 0) config.LedOutputMode = (MacroLedOutputMode)next;
                 config.LightingEnabled = next >= 0;
                 UpdateLedPreview();
+                if (!ReferenceEquals(config, _configuration) || !_isLoaded || _macroSectionIndex != 1) return;
+                var navigationVersion = _macroNavigationVersion;
+                await FadeLightingOptionsAsync();
+                if (!ReferenceEquals(config, _configuration) || !_isLoaded || _macroSectionIndex != 1 || navigationVersion != _macroNavigationVersion) return;
                 RenderMacroSection();
+                AnimateLightingOptions();
             }
             catch (Exception error)
             {
@@ -366,12 +432,12 @@ public sealed partial class MacroDevicePage
                 outputMode.SelectedItem = outputMode.Items.OfType<ComboBoxItem>()
                     .FirstOrDefault(item => (int)item.Tag == (config.LightingEnabled ? (int)config.LedOutputMode : -1));
             }
-            finally { outputMode.IsEnabled = MacroSerialBus.Instance.SupportsV7; }
+            finally { outputMode.IsEnabled = _serial.SupportsV7; }
         };
         ContentHost.Children.Add(SettingCard("\uE706", M("Iluminare activă", "Active lighting"),
-            MacroSerialBus.Instance.SupportsV6
-                ? M("LED-ul adresabil, LED-urile externe sau ambele.",
-                    "Addressable LED, external LEDs, or both.")
+            _serial.SupportsV6
+                ? M("Alege iluminarea disponibilă pe acest dispozitiv.",
+                    "Choose from the lighting installed on this device.")
                 : M("Actualizează firmware-ul Macro pentru opțiunile de iluminare.",
                     "Update the Macro firmware for lighting options."), outputMode));
 
@@ -383,7 +449,8 @@ public sealed partial class MacroDevicePage
         ContentHost.Children.Add(Explanation(M(
             "Instalează noul firmware 0.2 pentru luminozitate și efecte separate pe fiecare ieșire.",
             "Install the new 0.2 firmware for separate brightness and effects on each output.")));
-        if (MacroSerialBus.Instance.SupportsV8)
+        if (!config.LightingEnabled) return;
+        if (_serial.SupportsV8)
         {
             var brightness = new Slider { Minimum = 0, Maximum = 100, StepFrequency = 1,
                 Width = 172, Value = config.LedBrightness };
@@ -392,7 +459,7 @@ public sealed partial class MacroDevicePage
             var controls = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
             controls.Children.Add(brightness);
             controls.Children.Add(amount);
-            BindLiveSlider(brightness, amount, MacroSerialBus.Instance.SaveLedBrightnessAsync, next =>
+            BindLiveSlider(brightness, amount, _serial.SaveLedBrightnessAsync, next =>
             {
                 config.LedBrightness = next;
                 config.AddressableBrightness = next;
@@ -407,7 +474,7 @@ public sealed partial class MacroDevicePage
             (M("Static", "Static"), 0), (M("Respirație", "Breathing"), 1),
             (M("Clipire", "Blink"), 2),
         };
-        if (MacroSerialBus.Instance.SupportsV7) effects.AddRange([
+        if (_serial.SupportsV7) effects.AddRange([
             (M("Puls dublu", "Double pulse"), 3),
             (M("Bătăi de inimă", "Heartbeat"), 4),
             (M("Val", "Wave"), 5),
@@ -424,7 +491,7 @@ public sealed partial class MacroDevicePage
             var all = false;
             try
             {
-                if (config.TabCount > 1 && MacroSerialBus.Instance.SupportsV7)
+                if (config.TabCount > 1 && _serial.SupportsV7)
                 {
                     var choice = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch };
                     choice.Items.Add(new ComboBoxItem { Content = M("Toate taburile", "All tabs"), Tag = 0 });
@@ -439,22 +506,22 @@ public sealed partial class MacroDevicePage
                     target = Selected(choice);
                     all = target == 0;
                 }
-                if (MacroSerialBus.Instance.SupportsV7)
+                if (_serial.SupportsV7)
                 {
                     if (all)
                     {
-                        await MacroSerialBus.Instance.SaveAllTabEffectsAsync(next);
+                        await _serial.SaveAllTabEffectsAsync(next);
                         for (var tab = 1; tab <= MacroConfiguration.MaxTabs; tab++) config.SetTabEffect(tab, next);
                     }
                     else
                     {
-                        await MacroSerialBus.Instance.SaveTabEffectAsync(target, next);
+                        await _serial.SaveTabEffectAsync(target, next);
                         config.SetTabEffect(target, next);
                     }
                 }
                 else
                 {
-                    await MacroSerialBus.Instance.SaveLedAsync(next);
+                    await _serial.SaveLedAsync(next);
                     config.LedEffect = next;
                     for (var tab = 1; tab <= MacroConfiguration.MaxTabs; tab++) config.SetTabEffect(tab, next);
                 }
@@ -485,7 +552,7 @@ public sealed partial class MacroDevicePage
         {
             if (buzzer.IsOn == config.BuzzerEnabled) return;
             buzzer.IsEnabled = false;
-            try { await MacroSerialBus.Instance.SaveBuzzerAsync(buzzer.IsOn); config.BuzzerEnabled = buzzer.IsOn; }
+            try { await _serial.SaveBuzzerAsync(buzzer.IsOn); config.BuzzerEnabled = buzzer.IsOn; }
             catch (Exception error) { ShowMacroMessage(InfoBarSeverity.Error, error.Message); buzzer.IsOn = config.BuzzerEnabled; }
             finally { buzzer.IsEnabled = true; }
         };
@@ -493,22 +560,22 @@ public sealed partial class MacroDevicePage
             M("Permite Macropadului să redea sunete.", "Lets the Macropad play sounds."), buzzer));
         var volume = new Slider { Minimum = 0, Maximum = 100, StepFrequency = 1,
             Width = 172, Value = config.BuzzerVolume,
-            IsEnabled = MacroSerialBus.Instance.SupportsBuzzerVolume };
+            IsEnabled = _serial.SupportsBuzzerVolume };
         var volumeText = new TextBlock { Text = $"{config.BuzzerVolume}%", MinWidth = 38,
             VerticalAlignment = VerticalAlignment.Center };
         var volumeControl = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         volumeControl.Children.Add(volume);
         volumeControl.Children.Add(volumeText);
-        BindLiveSlider(volume, volumeText, MacroSerialBus.Instance.SaveBuzzerVolumeAsync,
+        BindCommittedVolume(volume, volumeText, _serial.SaveBuzzerVolumeAsync,
             next => config.BuzzerVolume = next);
         ContentHost.Children.Add(SettingCard("\uE9E9", M("Volum", "Volume"),
-            MacroSerialBus.Instance.SupportsBuzzerVolume
+            _serial.SupportsBuzzerVolume
                 ? M("Intensitatea se schimbă fără a modifica frecvența tonului. Un ding previzualizează nivelul nou.",
                     "Adjust loudness without changing the tone frequency. A ding previews the new level.")
                 : M("Actualizează firmware-ul Macro pentru controlul volumului.",
                     "Update the Macro firmware for volume control."), volumeControl));
 
-        if (!MacroSerialBus.Instance.SupportsV7)
+        if (!_serial.SupportsV7)
         {
             ContentHost.Children.Add(Explanation(M(
                 "Actualizează firmware-ul Macro la 0.2 pentru pachetele de tonuri.",
@@ -524,7 +591,7 @@ public sealed partial class MacroDevicePage
             packs.IsEnabled = false;
             try
             {
-                await MacroSerialBus.Instance.SaveTonePackAsync(next);
+                await _serial.SaveTonePackAsync(next);
                 config.TonePack = next;
                 for (var tab = 1; tab <= MacroConfiguration.MaxTabs; tab++) config.SetTabTonePack(tab, next);
                 RenderMacroSection();
@@ -540,7 +607,7 @@ public sealed partial class MacroDevicePage
         ContentHost.Children.Add(SettingCard("\uE767", M("Temă pentru toate taburile", "Theme for all tabs"),
             M("Aplică un preset tuturor taburilor. Fiecare tab poate apoi avea propriul preset.",
               "Apply a preset to all tabs. Each tab can then have its own theme."), packs));
-        ContentHost.Children.Add(IntegrationLink("\uE8D6", M("Tonuri Custom", "Custom tones"), IntegrationPage.CustomTones));
+        ContentHost.Children.Add(IntegrationLink("\uE8D6", DeviceSettingsLabels.CustomTones, IntegrationPage.CustomTones));
     }
 
     private static (string Label, int Value)[] ToneChoices(int current)
@@ -568,8 +635,8 @@ public sealed partial class MacroDevicePage
                 setAll.IsEnabled = false;
                 try
                 {
-                    await MacroSerialBus.Instance.SaveCustomToneGroupAsync(pack, isHold, next);
-                    for (var key = 0; key < 7; key++) config.SetCustomTone(pack, key + (isHold ? 7 : 0), next);
+                    await _serial.SaveCustomToneGroupAsync(pack, isHold, next);
+                    for (var key = 0; key < (IsCloud ? (_configuration?.HasTouchSensor==true?4:3) : 7); key++) config.SetCustomTone(pack, key + (isHold ? 7 : 0), next);
                     RenderMacroSection();
                 }
                 catch (Exception error) { ShowMacroMessage(InfoBarSeverity.Error, error.Message); }
@@ -577,12 +644,12 @@ public sealed partial class MacroDevicePage
             };
             group.Children.Add(SettingCard("\uE8D4",
                 isHold ? M("Toate tonurile Hold", "All hold tones") : M("Toate tonurile la apăsare", "All press tones"),
-                M("Aplică aceeași frecvență pentru B1-B7.", "Apply the same frequency to B1-B7."), setAll));
-            for (var key = 0; key < 7; key++)
+                M($"Aplică aceeași frecvență pentru B1-B{(IsCloud ? (_configuration?.HasTouchSensor==true?4:3) : 7)}.", $"Apply the same frequency to B1-B{(IsCloud ? (_configuration?.HasTouchSensor==true?4:3) : 7)}."), setAll));
+            for (var key = 0; key < (IsCloud ? (_configuration?.HasTouchSensor==true?4:3) : 7); key++)
                 group.Children.Add(ToneCard(pack, key + (isHold ? 7 : 0),
                     $"B{key + 1}" + (isHold ? " Hold" : "")));
-            target.Children.Add(ToneSection(isHold ? M("Apăsare lungă · B1-B7", "Hold · B1-B7") :
-                M("Apăsare · B1-B7", "Press · B1-B7"), "\uE765", group, !isHold));
+            target.Children.Add(ToneSection(isHold ? M($"Apăsare lungă · B1-B{(IsCloud ? (_configuration?.HasTouchSensor==true?4:3) : 7)}", $"Hold · B1-B{(IsCloud ? (_configuration?.HasTouchSensor==true?4:3) : 7)}") :
+                M($"Apăsare · B1-B{(IsCloud ? (_configuration?.HasTouchSensor==true?4:3) : 7)}", $"Press · B1-B{(IsCloud ? (_configuration?.HasTouchSensor==true?4:3) : 7)}"), "\uE765", group, !isHold));
         }
         var other = new StackPanel { Spacing = 6 };
         other.Children.Add(ToneCard(pack, 14, config.HasEncoder ? "K1" : "B8"));
@@ -607,7 +674,7 @@ public sealed partial class MacroDevicePage
             tone.IsEnabled = false;
             try
             {
-                await MacroSerialBus.Instance.SaveCustomToneAsync(pack, toneEvent, next);
+                await _serial.SaveCustomToneAsync(pack, toneEvent, next);
                 config.SetCustomTone(pack, toneEvent, next);
             }
             catch (Exception error)
@@ -621,15 +688,15 @@ public sealed partial class MacroDevicePage
         var controls = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         controls.Children.Add(tone);
         var test = new Button { Content = new FontIcon { Glyph = "\uE768", FontSize = 14 },
-            IsEnabled = MacroSerialBus.Instance.SupportsV10 && config.BuzzerEnabled && config.BuzzerVolume > 0 };
+            IsEnabled = _serial.SupportsV10 && config.BuzzerEnabled && config.BuzzerVolume > 0 };
         ToolTipService.SetToolTip(test, M("Testează sunetul", "Test sound"));
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(test, M("Testează sunetul", "Test sound"));
         test.Click += async (_, _) =>
         {
             test.IsEnabled = false;
-            try { await MacroSerialBus.Instance.PreviewToneAsync(config.GetCustomTone(pack, toneEvent)); }
+            try { await _serial.PreviewToneAsync(config.GetCustomTone(pack, toneEvent), toneEvent); }
             catch (Exception error) { ShowMacroMessage(InfoBarSeverity.Error, error.Message); }
-            finally { test.IsEnabled = MacroSerialBus.Instance.SupportsV10 && config.BuzzerEnabled && config.BuzzerVolume > 0; }
+            finally { test.IsEnabled = _serial.SupportsV10 && config.BuzzerEnabled && config.BuzzerVolume > 0; }
         };
         controls.Children.Add(test);
         return SettingCard("\uE8D6", label, M("Frecvență", "Frequency"), controls);
@@ -640,8 +707,8 @@ public sealed partial class MacroDevicePage
         var config = _configuration!;
         _selectedTab = Math.Clamp(_selectedTab, 1, config.TabCount);
         var tabs = new TabView { IsAddTabButtonVisible = config.TabCount < MacroConfiguration.MaxTabs,
-            CanDragTabs = MacroSerialBus.Instance.SupportsV9,
-            CanReorderTabs = MacroSerialBus.Instance.SupportsV9,
+            CanDragTabs = _serial.SupportsV9,
+            CanReorderTabs = _serial.SupportsV9,
             HorizontalAlignment = HorizontalAlignment.Stretch };
         for (var tab = 1; tab <= config.TabCount; tab++)
         {
@@ -650,7 +717,7 @@ public sealed partial class MacroDevicePage
             var content = (Border)XamlReader.Load(
                 "<Border xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' " +
                 "Background='{ThemeResource CardBackgroundFillColorDefaultBrush}' CornerRadius='8' />");
-            content.Padding = new Thickness(12, 2, 12, 8);
+            content.Padding = new Thickness(12, 12, 12, 12);
             content.Child = BuildTabContent(tab);
             var header = TabHeader(tab, config.GetTabDisplayName(tab), config.GetTabIcon(tab), canClose: true);
             var item = new TabViewItem
@@ -672,7 +739,7 @@ public sealed partial class MacroDevicePage
             _selectedTab = tab;
             try
             {
-                await MacroSerialBus.Instance.SetActiveTabAsync(tab);
+                await _serial.SetActiveTabAsync(tab);
                 config.ActiveTab = tab;
                 UpdateLedPreview();
             }
@@ -693,27 +760,27 @@ public sealed partial class MacroDevicePage
             {
                 var nextTab = config.TabCount + 1;
                 var switchAction = new MacroAction(MacroActionType.NextTab);
-                if (MacroSerialBus.Instance.SupportsV5)
-                    await MacroSerialBus.Instance.AddTabWithSwitchAsync(switchSlot);
+                if (_serial.SupportsV5)
+                    await _serial.AddTabWithSwitchAsync(switchSlot);
                 else
                 {
                     // V4 fallback: install navigation before increasing the tab
                     // count, so an interrupted write cannot create a trapped tab.
-                    await MacroSerialBus.Instance.SaveMappingAsync(nextTab, switchSlot, switchAction);
+                    await _serial.SaveMappingAsync(nextTab, switchSlot, switchAction);
                     for (var tab = 1; tab <= config.TabCount; tab++)
                         if (config.Get(tab, switchSlot) != switchAction)
-                            await MacroSerialBus.Instance.SaveMappingAsync(tab, switchSlot, switchAction);
-                    await MacroSerialBus.Instance.SaveTabCountAsync(nextTab);
+                            await _serial.SaveMappingAsync(tab, switchSlot, switchAction);
+                    await _serial.SaveTabCountAsync(nextTab);
                 }
                 config.TabCount++;
-                config.SetTabColor(nextTab, MacroRgbColor.Default);
+                config.SetTabColor(nextTab, MacroRgbColor.Default);config.SetExternalColor(nextTab,MacroRgbColor.Default);
                 config.SetTabEffect(nextTab, config.GetTabEffect(config.ActiveTab));
                 config.SetTabTonePack(nextTab, config.GetTabTonePack(config.ActiveTab));
                 config.SetTabIdentity(nextTab, "", 0);
-                MacroHostStore.RememberTabCount(nextTab);
+                MacroHostStore.RememberDeviceTabCount(_serial.DeviceId, nextTab);
                 for (var tab = 1; tab <= nextTab; tab++) config.Set(tab, switchSlot, switchAction);
                 _selectedTab = config.TabCount;
-                await MacroSerialBus.Instance.SetActiveTabAsync(_selectedTab);
+                await _serial.SetActiveTabAsync(_selectedTab);
                 config.ActiveTab = _selectedTab;
                 UpdateLedPreview();
                 RenderMacroSection();
@@ -726,7 +793,7 @@ public sealed partial class MacroDevicePage
         };
         tabs.TabDragCompleted += async (_, args) =>
         {
-            if (_tabMutationInProgress || !MacroSerialBus.Instance.SupportsV9 ||
+            if (_tabMutationInProgress || !_serial.SupportsV9 ||
                 args.Tab is not TabViewItem { Tag: int from }) return;
             var to = tabs.TabItems.IndexOf(args.Tab) + 1;
             if (to is < 1 or > MacroConfiguration.MaxTabs || from == to) return;
@@ -734,8 +801,8 @@ public sealed partial class MacroDevicePage
             tabs.CanDragTabs = false;
             try
             {
-                await MacroSerialBus.Instance.MoveTabAsync(from, to);
-                MacroHostStore.MoveTabAppearance(from, to);
+                await _serial.MoveTabAsync(from, to);
+                MacroHostStore.MoveDeviceTabAppearance(_serial.DeviceId, from, to);
                 _configuration = null;
                 await LoadMacroConfigurationAsync();
             }
@@ -760,7 +827,7 @@ public sealed partial class MacroDevicePage
                 M("Trebuie să rămână cel puțin un tab.", "At least one tab must remain."));
             return;
         }
-        if (!MacroSerialBus.Instance.SupportsV8 && closing != config.TabCount)
+        if (!_serial.SupportsV8 && closing != config.TabCount)
         {
             ShowMacroMessage(InfoBarSeverity.Warning,
                 M("Actualizează firmware-ul Macro pentru a șterge un tab din mijloc.",
@@ -776,12 +843,12 @@ public sealed partial class MacroDevicePage
             _tabMutationInProgress = true;
             try
             {
-                if (MacroSerialBus.Instance.SupportsV8)
-                    await MacroSerialBus.Instance.DeleteTabAsync(closing);
+                if (_serial.SupportsV8)
+                    await _serial.DeleteTabAsync(closing);
                 else if (closing == config.TabCount)
-                    await MacroSerialBus.Instance.SaveTabCountAsync(closing - 1);
+                    await _serial.SaveTabCountAsync(closing - 1);
                 else return;
-                MacroHostStore.RemoveTabAppearance(closing, config.TabCount - 1);
+                MacroHostStore.RemoveDeviceTabAppearance(_serial.DeviceId, closing, config.TabCount - 1);
                 _configuration = null;
                 await LoadMacroConfigurationAsync();
             }
@@ -848,10 +915,10 @@ public sealed partial class MacroDevicePage
 
     private void RenderOfflineTabs()
     {
-        var saved = MacroHostStore.TabAppearances;
+        var saved = MacroHostStore.DeviceTabAppearances(_serial.DeviceId);
         var tabs = new TabView { IsAddTabButtonVisible = false, CanDragTabs = false,
             CanReorderTabs = false, HorizontalAlignment = HorizontalAlignment.Stretch };
-        for (var tab = 1; tab <= MacroHostStore.LastTabCount; tab++)
+        for (var tab = 1; tab <= MacroHostStore.DeviceTabCount(_serial.DeviceId); tab++)
         {
             var appearance = tab <= saved.Count ? saved[tab - 1] : new MacroHostTabAppearance();
             var displayName = string.IsNullOrWhiteSpace(appearance.Name) ? $"Tab {tab}" : appearance.Name;
@@ -863,23 +930,23 @@ public sealed partial class MacroDevicePage
                 Content = Explanation(M("Numele și iconița se salvează acum în Connect și se vor sincroniza cu Macro după actualizarea firmware-ului.",
                     "Name and icon are saved in Connect now and will sync to Macro after the firmware update.")) };
             tabs.TabItems.Add(item);
-            if (tab == Math.Clamp(_selectedTab, 1, MacroHostStore.LastTabCount)) tabs.SelectedItem = item;
+            if (tab == Math.Clamp(_selectedTab, 1, MacroHostStore.DeviceTabCount(_serial.DeviceId))) tabs.SelectedItem = item;
         }
         ContentHost.Children.Add(tabs);
     }
 
-    private static async Task SyncTabAppearancesAsync(MacroConfiguration config)
+    private async Task SyncTabAppearancesAsync(MacroConfiguration config)
     {
-        var saved = MacroHostStore.TabAppearances;
+        var saved = MacroHostStore.DeviceTabAppearances(_serial.DeviceId);
         for (var tab = 1; tab <= Math.Min(config.TabCount, saved.Count); tab++)
-            await MacroSerialBus.Instance.SaveTabIdentityAsync(tab, saved[tab - 1].Name, saved[tab - 1].Icon);
-        MacroHostStore.RememberFirmwareTabAppearances(config);
+            await _serial.SaveTabIdentityAsync(tab, saved[tab - 1].Name, saved[tab - 1].Icon);
+        MacroHostStore.RememberDeviceFirmwareTabs(_serial.DeviceId, config);
     }
 
     private async Task EditTabAsync(int tab)
     {
         var config = _configuration;
-        var saved = MacroHostStore.TabAppearances;
+        var saved = MacroHostStore.DeviceTabAppearances(_serial.DeviceId);
         var appearance = tab <= saved.Count ? saved[tab - 1] : new MacroHostTabAppearance();
         var name = new TextBox { Text = config?.GetTabName(tab) ?? appearance.Name,
             PlaceholderText = $"Tab {tab}", MaxLength = 24 };
@@ -909,9 +976,9 @@ public sealed partial class MacroDevicePage
         {
             var nextName = name.Text.Trim();
             var nextIcon = Selected(icons);
-            MacroHostStore.SetTabAppearance(tab, nextName, nextIcon, needsFirmwareSync: true);
+            MacroHostStore.SetDeviceTabAppearance(_serial.DeviceId, tab, nextName, nextIcon);
             config?.SetTabIdentity(tab, nextName, nextIcon);
-            if (config is not null && MacroSerialBus.Instance.IsConnected && MacroSerialBus.Instance.SupportsV8)
+            if (config is not null && _serial.IsConnected && _serial.SupportsV8)
             {
                 try { await SyncTabAppearancesAsync(config); }
                 catch (Exception error) { ShowMacroMessage(InfoBarSeverity.Warning, error.Message); }
@@ -927,7 +994,13 @@ public sealed partial class MacroDevicePage
     private FrameworkElement BuildTabContent(int tab)
     {
         var panel = new StackPanel { Spacing = 12, HorizontalAlignment = HorizontalAlignment.Stretch };
-        panel.Children.Add(TabSection(tab, "buttons", "\uE765", M("Configurare butoane", "Button configuration"), BuildSlotList(tab)));
+        panel.Children.Add(TabSection(tab, "buttons", "\uE765", M("Configurare apăsare butoane", "Button press configuration"), BuildSlotList(tab)));
+        if (_configuration!.SupportsHoldActions)
+            panel.Children.Add(TabSection(tab, "hold", "\uE765", M("Configurare menținere butoane", "Button hold configuration"), BuildSlotList(tab, true)));
+        else
+            panel.Children.Add(Explanation(M("Actualizează firmware-ul Macro pentru acțiuni la menținere.",
+                "Update Macro firmware to configure hold actions.")));
+        if(IsCloud && _configuration!.SupportsCloudPlus) panel.Children.Add(TabSection(tab,"oled","\uE7F4",M("Temă ecran","Display theme"),BuildTabOled(tab)));
         if (_configuration!.LightingEnabled) panel.Children.Add(TabSection(tab, "lighting", "\uE706", M("Iluminare", "Lighting"), BuildTabLighting(tab)));
         if (_configuration.BuzzerEnabled) panel.Children.Add(TabSection(tab, "buzzer", "\uE767", M("Temă buzzer", "Buzzer theme"), BuildTabBuzzer(tab)));
         return panel;
@@ -962,7 +1035,7 @@ public sealed partial class MacroDevicePage
             (M("Bătăi de inimă", "Heartbeat"), 4), (M("Val", "Wave"), 5),
             (M("Sclipiri", "Sparkle"), 6), (M("Stroboscop", "Strobe"), 7),
         ], config.GetTabEffect(tab));
-        effects.IsEnabled = MacroSerialBus.Instance.SupportsV7;
+        effects.IsEnabled = _serial.SupportsV7;
         effects.SelectionChanged += async (_, _) =>
         {
             var next = Selected(effects);
@@ -970,7 +1043,7 @@ public sealed partial class MacroDevicePage
             effects.IsEnabled = false;
             try
             {
-                await MacroSerialBus.Instance.SaveTabEffectAsync(tab, next);
+                await _serial.SaveTabEffectAsync(tab, next);
                 config.SetTabEffect(tab, next);
                 if (config.ActiveTab == tab) UpdateLedPreview();
             }
@@ -984,13 +1057,17 @@ public sealed partial class MacroDevicePage
         };
         rows.Children.Add(SettingCard("\uE781", M("Model de iluminare", "Lighting effect"),
             M("Efectul salvat pentru acest tab.", "The effect saved for this tab."), effects));
-        if (!MacroSerialBus.Instance.SupportsV7)
+        if (!_serial.SupportsV7)
             rows.Children.Add(Explanation(M("Actualizează firmware-ul Macro pentru efecte separate pe tab.",
                 "Update Macro firmware for per-tab lighting effects.")));
         }
-        if (MacroSerialBus.Instance.SupportsV6 && config.HasAddressableLighting)
+        if (_serial.SupportsV6 && (config.HasAddressableLighting || (config.HasRgb5v && config.HasExternalLighting)))
         {
-            var color = config.GetTabColor(tab);
+            foreach(var external in config.SupportsSeparateColors
+                ? new[]{false,true}.Where(ex => ex ? config.HasRgb5v && config.HasExternalLighting : config.HasAddressableLighting)
+                : new[]{false}) {
+            MacroRgbColor CurrentColor() => external ? config.GetExternalColor(tab) : config.GetTabColor(tab);
+            var color = CurrentColor();
             var swatch = new Border { Width = 22, Height = 22, CornerRadius = new CornerRadius(5),
                 Background = new SolidColorBrush(DisplayColor(color)) };
             var label = new TextBlock { Text = ColorHex(color), VerticalAlignment = VerticalAlignment.Center };
@@ -1000,13 +1077,13 @@ public sealed partial class MacroDevicePage
             var choose = new Button { Content = caption, MinWidth = 140 };
             choose.Click += async (_, _) =>
             {
-                var next = await ChooseTabColorAsync(tab, config.GetTabColor(tab));
-                if (next is null || next.Value == config.GetTabColor(tab)) return;
+                var next = await ChooseTabColorAsync(tab, CurrentColor());
+                if (next is null || next.Value == CurrentColor()) return;
                 choose.IsEnabled = false;
                 try
                 {
-                    await MacroSerialBus.Instance.SaveTabColorAsync(tab, next.Value);
-                    config.SetTabColor(tab, next.Value);
+                    if(external){await _serial.SaveExternalColorAsync(tab,next.Value);config.SetExternalColor(tab,next.Value);}
+                    else {await _serial.SaveTabColorAsync(tab, next.Value);config.SetTabColor(tab, next.Value);}
                     swatch.Background = new SolidColorBrush(DisplayColor(next.Value));
                     label.Text = ColorHex(next.Value);
                     if (config.ActiveTab == tab) UpdateLedPreview();
@@ -1014,8 +1091,9 @@ public sealed partial class MacroDevicePage
                 catch (Exception error) { ShowMacroMessage(InfoBarSeverity.Error, error.Message); }
                 finally { choose.IsEnabled = true; }
             };
-            rows.Children.Add(SettingCard("\uE790", M("Culoarea LED-ului adresabil", "Addressable LED color"),
+            rows.Children.Add(SettingCard("\uE790", !config.SupportsSeparateColors ? M("Culoarea iluminării RGB", "RGB lighting color") : external ? M("Culoare RGB5V", "RGB5V color") : M("Culoare LED adresabil", "Addressable LED color"),
                 M("Culoarea apare când acest tab este activ.", "Shown when this tab is active."), choose));
+            }
         }
         return rows;
     }
@@ -1025,7 +1103,7 @@ public sealed partial class MacroDevicePage
         var config = _configuration!;
         var rows = new StackPanel { Spacing = 8, Padding = new Thickness(16) };
         var pack = Choices(TonePackChoices(), config.GetTabTonePack(tab));
-        pack.IsEnabled = MacroSerialBus.Instance.SupportsV8;
+        pack.IsEnabled = _serial.SupportsV8;
         pack.SelectionChanged += async (_, _) =>
         {
             var next = Selected(pack);
@@ -1033,7 +1111,7 @@ public sealed partial class MacroDevicePage
             pack.IsEnabled = false;
             try
             {
-                await MacroSerialBus.Instance.SaveTabTonePackAsync(tab, next);
+                await _serial.SaveTabTonePackAsync(tab, next);
                 config.SetTabTonePack(tab, next);
             }
             catch (Exception error)
@@ -1042,7 +1120,7 @@ public sealed partial class MacroDevicePage
                 pack.SelectedItem = pack.Items.OfType<ComboBoxItem>()
                     .FirstOrDefault(item => (int)item.Tag == config.GetTabTonePack(tab));
             }
-            finally { pack.IsEnabled = MacroSerialBus.Instance.SupportsV8; }
+            finally { pack.IsEnabled = _serial.SupportsV8; }
         };
         rows.Children.Add(SettingCard("\uE767", M("Temă Buzzer", "Buzzer theme"),
             M("Presetul folosit de tastele acestui tab.", "Tone pack used by keys on this tab."), pack));
@@ -1061,13 +1139,13 @@ public sealed partial class MacroDevicePage
         .Where(pack => !string.IsNullOrEmpty(_configuration!.GetCustomToneName(pack)))
         .Select(pack => (CustomToneDisplayName(pack), pack + 4))).ToArray();
 
-    private StackPanel BuildSlotList(int tab)
+    private StackPanel BuildSlotList(int tab, bool hold = false)
     {
         var config = _configuration!;
         var rows = new StackPanel { Spacing = 12, Padding = new Thickness(12, 14, 12, 16),
             HorizontalAlignment = HorizontalAlignment.Stretch };
-        var assigned = MacroConfiguration.Slots.Take(8)
-            .Count(slot => config.Get(tab, slot).Type != MacroActionType.None);
+        var assigned = VisibleKeySlots
+            .Count(slot => (hold ? config.GetHold(tab, slot) : config.Get(tab, slot)).Type != MacroActionType.None);
         var toolbar = new Grid { ColumnSpacing = 16, Margin = new Thickness(4, 2, 4, 6) };
         toolbar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         toolbar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -1075,13 +1153,13 @@ public sealed partial class MacroDevicePage
         var title = new StackPanel { Spacing = 3, VerticalAlignment = VerticalAlignment.Center };
         title.Children.Add(new TextBlock
         {
-            Text = M($"{assigned} din 8 taste configurate · Apasă o tastă pentru a-i schimba acțiunea.",
-                $"{assigned} of 8 keys assigned · Select a key to change its action."),
+            Text = M($"{assigned} din {VisibleKeySlots.Length} taste configurate · Apasă o tastă pentru a-i schimba acțiunea.",
+                $"{assigned} of {VisibleKeySlots.Length} keys assigned · Select a key to change its action."),
             TextWrapping = TextWrapping.Wrap, Opacity = 0.72,
         });
         toolbar.Children.Add(title);
         rows.Children.Add(toolbar);
-        if (config.TabCount > 1 && !HasTabSwitch(config, tab))
+        if (!hold && config.TabCount > 1 && !HasTabSwitch(config, tab))
         {
             var notice = new InfoBar { IsOpen = true, IsClosable = false, Severity = InfoBarSeverity.Warning,
                 Title = M("Lipsește tasta de schimbare a tabului", "No tab-switch key"),
@@ -1091,12 +1169,12 @@ public sealed partial class MacroDevicePage
         }
         var pad = new Grid { ColumnSpacing = 10, RowSpacing = 10,
             HorizontalAlignment = HorizontalAlignment.Stretch, Margin = new Thickness(4, 2, 4, 4) };
-        var keySlots = new[] { "b1", "b2", "b3", "knob", "b4", "b5", "b6", "b7" };
+        var keySlots = VisibleKeySlots;
         for (var index = 0; index < keySlots.Length; index++)
         {
             var slot = keySlots[index];
             var name = slot == "knob" ? config.HasEncoder ? "K1" : "B8" : slot.ToUpperInvariant();
-            pad.Children.Add(CreateActionCard(tab, slot, name));
+            pad.Children.Add(CreateActionCard(tab, slot, name, hold));
         }
         void ArrangeKeys(double width)
         {
@@ -1118,7 +1196,7 @@ public sealed partial class MacroDevicePage
         ArrangeKeys(900);
         pad.SizeChanged += (_, _) => ArrangeKeys(pad.ActualWidth);
         rows.Children.Add(pad);
-        if (config.HasEncoder)
+        if (config.HasEncoder && !hold)
         {
             rows.Children.Add(Heading(M("Rotirea encoderului", "Encoder rotation")));
             var encoder = new Grid { ColumnSpacing = 10, RowSpacing = 10,
@@ -1148,9 +1226,9 @@ public sealed partial class MacroDevicePage
         return rows;
     }
 
-    private Button CreateActionCard(int tab, string slot, string label)
+    private Button CreateActionCard(int tab, string slot, string label, bool hold = false)
     {
-        var action = _configuration!.Get(tab, slot);
+        var action = hold ? _configuration!.GetHold(tab, slot) : _configuration!.Get(tab, slot);
         var content = new Grid { RowSpacing = 8, HorizontalAlignment = HorizontalAlignment.Stretch };
         content.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         content.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -1180,13 +1258,14 @@ public sealed partial class MacroDevicePage
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button,
             $"{label}, {ActionTitle(action)}, {ActionKind(action)}");
         ToolTipService.SetToolTip(button, M("Apasă pentru a configura", "Select to configure"));
-        button.Click += async (_, _) => await ShowActionEditorAsync(tab, slot, label);
+        button.Click += async (_, _) => await ShowActionEditorAsync(tab, slot, label, hold);
         return button;
     }
 
     private static string ActionTitle(MacroAction action) => action.Type switch
     {
         MacroActionType.None => M("Alege o acțiune", "Choose an action"),
+        MacroActionType.SystemHold => M("Funcție implicită", "Default system action"),
         MacroActionType.Key => KeyboardActionTitle(action),
         MacroActionType.Media => MediaChoices().FirstOrDefault(choice => choice.Value == action.Value).Label
             ?? M("Control multimedia", "Media control"),
@@ -1215,13 +1294,14 @@ public sealed partial class MacroDevicePage
     private static string ActionKind(MacroAction action) => action.Type switch
     {
         MacroActionType.None => M("Neconfigurat", "Not assigned"),
+        MacroActionType.SystemHold => M("Funcție de sistem", "System action"),
         MacroActionType.Key when action.Modifiers != 0 || action.Key2 != 0 => M("Scurtătură", "Shortcut"),
         MacroActionType.Key => M("Tastatură", "Keyboard"),
         MacroActionType.Media => M("Multimedia", "Media"),
         MacroActionType.Scroll => "Scroll",
         MacroActionType.NextTab or MacroActionType.PreviousTab or MacroActionType.GoToTab =>
             M("Navigare între taburi", "Tab navigation"),
-        MacroActionType.Application => MacroHostStore.Find(action.Value) is { IsClock: true } clock ? clock.Name : M("Aplicație", "Application"),
+        MacroActionType.Application => MacroHostStore.Find(action.Value) is { IsClock: true } clock ? clock.Name : MacroHostStore.Find(action.Value)?.IsFile == true ? M("Fișier", "File") : M("Aplicație", "Application"),
         _ => M("Altă acțiune", "Other action"),
     };
 
@@ -1231,7 +1311,7 @@ public sealed partial class MacroDevicePage
         MacroActionType.Media => "\uE767",
         MacroActionType.Scroll => "\uE8AB",
         MacroActionType.NextTab or MacroActionType.PreviousTab or MacroActionType.GoToTab => "\uE72A",
-        MacroActionType.Application => MacroHostStore.Find(action.Value)?.IsClock == true ? "\uE917" : "\uE8B7",
+        MacroActionType.Application => MacroHostStore.Find(action.Value)?.IsClock == true ? "\uE917" : MacroHostStore.Find(action.Value)?.IsFile == true ? "\uE8A5" : "\uE8B7",
         _ => "\uE70F",
     };
 
@@ -1260,14 +1340,14 @@ public sealed partial class MacroDevicePage
         _ => false,
     };
 
-    private static bool HasTabSwitch(MacroConfiguration config, int tab, string? exceptSlot = null) =>
-        MacroConfiguration.Slots.Take(8).Any(slot => slot != exceptSlot && IsTabSwitch(config.Get(tab, slot), tab));
+    private bool HasTabSwitch(MacroConfiguration config, int tab, string? exceptSlot = null) =>
+        VisibleKeySlots.Any(slot => slot != exceptSlot && IsTabSwitch(config.Get(tab, slot), tab));
 
     private async Task<string?> ChooseTabSwitchButtonAsync()
     {
         var selector = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch,
             PlaceholderText = M("Alege o tastă", "Choose a key") };
-        foreach (var slot in MacroConfiguration.Slots.Take(8))
+        foreach (var slot in VisibleKeySlots)
             selector.Items.Add(new ComboBoxItem { Content = slot == "knob" ? _configuration?.HasEncoder == false ? "B8" : "K1" : slot.ToUpperInvariant(), Tag = slot });
         var warning = Explanation(M(
             "Această tastă va trece la tabul următor pe fiecare tab, ca să le poți accesa pe toate. Acțiunea ei actuală de pe fiecare tab va fi înlocuită.",
@@ -1311,12 +1391,23 @@ public sealed partial class MacroDevicePage
         if (_integrationPage == IntegrationPage.Overview)
         {
             ContentHost.Children.Add(Heading(M("Integrări", "Integrations")));
+            if (IsCloud) {
+                foreach(var page in new[]{IntegrationPage.Internet,IntegrationPage.Media,IntegrationPage.Voice}) {
+                    var presence = _configuration?.Studio.TilePresence ?? 0;
+                    if (page == IntegrationPage.Media && (presence & 1) == 0 || page == IntegrationPage.Voice && (presence & 4) == 0) continue;
+                    var header=IntegrationHeader(page);
+                    ContentHost.Children.Add(IntegrationLink(header.Glyph,header.Title,page));
+                }
+            }
             ContentHost.Children.Add(IntegrationLink("\uE772", M("Dispozitive Octoglow", "Octoglow devices"), IntegrationPage.Devices));
             ContentHost.Children.Add(IntegrationLink("\uE8B7", M("Aplicații", "Applications"), IntegrationPage.Applications));
+            ContentHost.Children.Add(IntegrationLink("\uE8A5", M("Fișiere", "Files"), IntegrationPage.Files));
             return;
         }
         ContentHost.Children.Add(CreateIntegrationHeader(_integrationPage));
         if (_integrationPage == IntegrationPage.Applications) RenderApplications();
+        else if (_integrationPage == IntegrationPage.Files) RenderFiles();
+        else if (_integrationPage is IntegrationPage.Internet or IntegrationPage.Media or IntegrationPage.Notifications or IntegrationPage.Voice) RenderCloudIntegration(_integrationPage);
         else RenderOctoglowIntegration();
     }
 
@@ -1325,6 +1416,7 @@ public sealed partial class MacroDevicePage
 
     private void NavigateIntegration(IntegrationPage page)
     {
+        ResetCloudManagerNavigation();
         if (page != IntegrationPage.Overview && (!ConfigStore.InlineClockConfigurationPages || MacroShiftOpensPanel()))
         {
             OpenMacroPanel(page);
@@ -1356,58 +1448,4 @@ public sealed partial class MacroDevicePage
               "Allows keys to control the clock saved in Connect. Choose a device and command in the key editor; Connect must be running."), permission));
     }
 
-    private void RenderApplications()
-    {
-        IntegrationContent.Children.Add(Explanation(M("Căile aplicațiilor rămân numai pe acest calculator. Macro salvează în firmware doar ID-ul ales; lansarea funcționează când Octoglow Connect rulează și este conectat la canalul USB.",
-            "Application paths stay on this computer. Macro stores only the selected ID in firmware; launching works while Octoglow Connect is running and the USB channel is connected.")));
-        foreach (var app in MacroHostStore.Applications)
-        {
-            var remove = new Button { Content = new FontIcon { Glyph = "\uE74D", FontSize = 14 },
-                Width = 32, Height = 32, Padding = new Thickness(6),
-                Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
-                BorderBrush = new SolidColorBrush(Microsoft.UI.Colors.Transparent) };
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(remove, M("Șterge ", "Remove ") + app.Name);
-            ToolTipService.SetToolTip(remove, M("Șterge", "Remove"));
-            remove.Click += async (_, _) => await RemoveApplicationAsync(app);
-            IntegrationContent.Children.Add(SettingCard("\uE8B7", $"{app.Name}  ·  #{app.Id}", app.Path, remove));
-        }
-        var add = new Button { Content = M("Adaugă o aplicație", "Add an application"),
-            HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(4, 12, 0, 0) };
-        add.Click += async (_, _) => await AddApplicationAsync();
-        IntegrationContent.Children.Add(add);
-    }
-
-    private async Task AddApplicationAsync()
-    {
-        var picker = new FileOpenPicker();
-        picker.FileTypeFilter.Add(".exe");
-        picker.FileTypeFilter.Add(".lnk");
-        picker.SuggestedStartLocation = PickerLocationId.Desktop;
-        WinRT.Interop.InitializeWithWindow.Initialize(picker,
-            WinRT.Interop.WindowNative.GetWindowHandle(App.MainWindow));
-        var file = await picker.PickSingleFileAsync();
-        if (file is null) return;
-        try
-        {
-            MacroHostStore.Add(System.IO.Path.GetFileNameWithoutExtension(file.Path), file.Path);
-            RenderMacroSection();
-        }
-        catch (Exception error) { ShowMacroMessage(InfoBarSeverity.Error, error.Message); }
-    }
-
-    private async Task RemoveApplicationAsync(MacroHostApplication app)
-    {
-        var dialog = new ContentDialog
-        {
-            XamlRoot = XamlRoot,
-            Title = M("Ștergi aplicația?", "Remove application?"),
-            Content = M($"{app.Name} nu va mai putea fi deschisă de Macro. ID-ul #{app.Id} rămâne pe butoanele care îl folosesc până le schimbi maparea.",
-                $"Macro will no longer open {app.Name}. ID #{app.Id} remains on its buttons until you change their mapping."),
-            PrimaryButtonText = M("Șterge", "Remove"),
-            CloseButtonText = M("Anulează", "Cancel"),
-        };
-        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
-        MacroHostStore.Remove(app.Id);
-        RenderMacroSection();
-    }
 }

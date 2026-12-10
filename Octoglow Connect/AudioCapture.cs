@@ -1,4 +1,4 @@
-using System.Runtime.InteropServices;
+﻿using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.Marshalling;
 
 namespace OctoglowSender;
@@ -73,7 +73,7 @@ internal sealed partial class AudioCapture : IDisposable
         }
     }
 
-    private static AudioCapture? Open(IMMDevice device)
+    private static AudioCapture? Open(IMMDevice device, bool loopback = false)
     {
         IAudioClient? client = null;
         nint format = 0;
@@ -84,7 +84,7 @@ internal sealed partial class AudioCapture : IDisposable
             client.GetMixFormat(out format);
             var captureFormat = ReadFormat(format);
             // 100 ms of buffer, as NAudio's capture had.
-            client.Initialize(ShareModeShared, 0, 1_000_000, 0, format, 0);
+            client.Initialize(ShareModeShared, loopback ? 0x00020000u : 0u, 1_000_000, 0, format, 0);
             client.GetService(IidAudioCaptureClient, out var service);
             var capture = new AudioCapture(client, Wrap<IAudioCaptureClient>(service), captureFormat);
             client.Start();

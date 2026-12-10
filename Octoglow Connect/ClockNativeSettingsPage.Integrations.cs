@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -61,6 +61,10 @@ public sealed partial class ClockNativeSettingsPage
         // An integration whose tile is off is left out, or shown faded when the
         // clock is set to show what cannot be used.
         bool Listed(bool available) => available || showUnavailable;
+
+        var notificationsAvailable = state.Bool("notifEnabled") && TileInManager(state, "notif");
+        if (Listed(notificationsAvailable))
+            apps.Add(IntegrationCard(ClockSettingsSection.Notifications, notificationsAvailable, null));
 
         if (Listed(nowPlayingAvailable))
             apps.Add(IntegrationCard(ClockSettingsSection.MediaPlayer, nowPlayingAvailable, null));
@@ -247,9 +251,9 @@ public sealed partial class ClockNativeSettingsPage
         Add(SettingsCard("\uE769", L("Păstrează activitatea afișată cât timp melodia este pe pauză",
             "Keep the activity shown while the song is paused"), null, keep));
         Add(PlayerListExpander("\uE8D6", L("Playere audio", "Audio players"), L("Nume player audio", "Audio player name"),
-            config.MusicPlayers, (saved, players) => saved.MusicPlayers = players));
+            config.MusicPlayers, (saved, players) => saved.MusicPlayers = players, ShowError));
         Add(PlayerListExpander("\uE714", L("Playere video", "Video players"), L("Nume player video", "Video player name"),
-            config.VideoPlayers, (saved, players) => saved.VideoPlayers = players));
+            config.VideoPlayers, (saved, players) => saved.VideoPlayers = players, ShowError));
     }
 
     private Action? BuildEts2Page()
@@ -701,12 +705,12 @@ public sealed partial class ClockNativeSettingsPage
             ]));
     }
 
-    private Expander PlayerListExpander(
+    internal static Expander PlayerListExpander(
         string glyph,
         string title,
         string placeholder,
         IEnumerable<NowPlayingPlayer> initial,
-        Action<AppConfig, List<NowPlayingPlayer>> store)
+        Action<AppConfig, List<NowPlayingPlayer>> store, Action<string> showError)
     {
         var players = initial.Select(player => player.Clone()).ToList();
         var count = ValueText("");
@@ -721,7 +725,7 @@ public sealed partial class ClockNativeSettingsPage
         Grid.SetColumn(add, 1);
         addRow.Children.Add(add);
 
-        void Save() => SaveAppConfig(saved => store(saved, players.Select(player => player.Clone()).ToList()));
+        void Save(){try{ConfigStore.Update(saved => store(saved, players.Select(player => player.Clone()).ToList()));}catch(Exception error){showError(error.Message);}}
 
         void Render()
         {
@@ -766,9 +770,10 @@ public sealed partial class ClockNativeSettingsPage
             if (text.Length == 0) return;
             if (players.Any(player => string.Equals(player.Name, text, StringComparison.OrdinalIgnoreCase)))
             {
-                ShowError(L($"„{text}” e deja în listă.", $"\"{text}\" is already in the list."));
+                showError(L($"„{text}” e deja în listă.", $"\"{text}\" is already in the list."));
                 return;
             }
+            if(!text.Any(char.IsLetterOrDigit)){showError(L("Numele trebuie să conțină litere sau cifre.","The name must contain letters or digits."));return;}
             // How the app recognises the player: its name in lower case, letters and digits only.
             players.Add(new NowPlayingPlayer
             {

@@ -17,6 +17,9 @@
 #include <Preferences.h>
 #include <ArduinoJson.h>
 #include <HTTPClient.h>
+#include <WiFiClientSecure.h>
+#include "openweather_ca.h"
+#include "external_service_ca.h"
 #include <Update.h>
 #include <StreamString.h>
 #include <esp_sntp.h>
@@ -25,12 +28,17 @@
 #include <esp_system.h>
 #include <esp_ota_ops.h>
 #include <atomic>
+#include <freertos/semphr.h>
+#include "settings_storage.h"
+#include "restore_journal.h"
 #include "runtime_support.h"
+#include "live_settings_backup.h"
+#include "factory_defaults.h"
 #include "mbedtls/sha256.h"
 #include "mbedtls/md.h"
 
 // FIRMWARE VERSION
-#define FW_VERSION "0.3"
+#define FW_VERSION "0.5"
 
 // FORWARD DECLARATIONS
 extern bool provisionMode;
@@ -75,6 +83,7 @@ void enterSlot(bool playTransition = true);
 void drawCircuitTileFrame();
 static bool ensureCircuitSlot();
 void resumeCircuitTileFromPriority();
+static bool priorityResumePending = false;
 void beginC2PCapture();
 void finishC2PTransition(uint8_t tileTrans = 0, uint8_t tileSpd = 0);
 void beginP2CCapture();
@@ -506,9 +515,8 @@ static bool authConfigured     = false;
 #define LOGIN_MAX_FAILS 5
 static uint8_t gLoginFails  = 0;
 static bool    gLoginLocked = false;
-// Prag folosit ca sa stim daca ceasul (NTP) e deja sincronizat la bord.
-// (orice data reala de dupa 2023 e mai mare decat asta; time(nullptr) inainte
-// de sincronizare NTP intoarce valori foarte mici, aproape de epoch 0)
+// Detect whether the clock has received a plausible real time from NTP.
+// Before synchronization its timestamp is close to the Unix epoch.
 #define TIME_LOOKS_VALID(t) ((t) > 1700000000UL)
 
 static void sha256hex(const char* input, char outHex[65]) {
@@ -523,8 +531,7 @@ static void sha256hex(const char* input, char outHex[65]) {
   outHex[64] = '\0';
 }
 
-// HMAC-SHA256(payload) folosind authPassHash-ul curent ca si cheie.
-// Nu se stocheaza nimic in plus pe ESP - cheia e deja cea salvata la login.
+// Sign the payload with the saved password hash; no extra key is stored.
 static void hmacHex(const char* payload, char outHex[65]) {
   uint8_t digest[32];
   const mbedtls_md_info_t* info = mbedtls_md_info_from_type(MBEDTLS_MD_SHA256);
@@ -539,7 +546,7 @@ static void hmacHex(const char* payload, char outHex[65]) {
   outHex[64] = '\0';
 }
 
-// Comparatie in timp constant, ca sa nu scurgem informatie prin timing.
+// Compare signatures without exposing their contents through timing.
 static bool constTimeEq(const char* a, const char* b) {
   size_t la = strlen(a), lb = strlen(b);
   if (la != lb) return false;
@@ -554,10 +561,8 @@ static void userToHex(const char* user, char* out) {
   out[n * 2] = '\0';
 }
 
-// Construieste un token de sesiune STATELESS: userHex.expiry.hmac
-// ESP-ul nu retine nimic despre sesiuni active - orice token se poate
-// re-verifica oricand (inclusiv dupa un reboot) doar cu authPassHash-ul
-// curent, care e deja incarcat din NVS la boot in loadAuth().
+// Create a stateless userHex.expiry.hmac token. The account hash is reloaded
+// from NVS at boot, so the signature can also be verified after a restart.
 static String makeSessionToken(const char* user) {
   char userHex[70];
   userToHex(user, userHex);
@@ -570,8 +575,7 @@ static String makeSessionToken(const char* user) {
   return String(payload) + "." + String(sig);
 }
 
-// Verifica un token din cookie fara nicio stare pe ESP.
-// Intoarce numele userului daca e valid, altfel sir gol.
+// Validate a cookie token and return its user name, or an empty string.
 static String verifySessionToken(const String& tok) {
   if (!authConfigured || tok.length() == 0) return "";
 
@@ -584,7 +588,7 @@ static String verifySessionToken(const String& tok) {
   String sig        = tok.substring(d2 + 1);
   if (userHex.length() == 0 || expiryStr.length() == 0 || sig.length() != 64) return "";
 
-  // Fara ceas real (NTP nesincronizat) nu putem verifica expirarea in siguranta.
+  // Expiry cannot be verified safely until the clock time is valid.
   time_t now = time(nullptr);
   if (!TIME_LOOKS_VALID(now)) return "";
 
@@ -597,9 +601,7 @@ static String verifySessionToken(const String& tok) {
   hmacHex(payload, expectedSig);
   if (!constTimeEq(sig.c_str(), expectedSig)) return "";
 
-  // Decodifica userHex -> text si confirma ca e chiar contul configurat acum
-  // (daca userul/parola s-au schimbat intre timp, cheia HMAC s-a schimbat si
-  // deja am fi picat mai sus la verificarea semnaturii - asta e doar un dublu-check).
+  // Decode the user name and check that it still matches the current account.
   String user;
   for (int i = 0; i + 1 < (int)userHex.length(); i += 2) {
     char byteStr[3] = { userHex[i], userHex[i + 1], 0 };
@@ -712,7 +714,7 @@ static void loadAuth() {
 static bool oobeComplete = false;
 
 static void loadOobeState() {
-  prefs.begin("oobe", false);
+  if (!prefs.begin("oobe", false)) { oobeComplete = false; return; }
   if (prefs.isKey("done")) oobeComplete = prefs.getBool("done", false);
   else {
     oobeComplete = authConfigured;
@@ -722,21 +724,36 @@ static void loadOobeState() {
 }
 
 static bool setOobeComplete(bool complete) {
-  prefs.begin("oobe", false);
+  if (!prefs.begin("oobe", false)) return false;
   bool saved = prefs.putBool("done", complete) > 0;
   prefs.end();
   if (saved) oobeComplete = complete;
   return saved;
 }
 
-static void saveAuth(const char* user, const char* passHash) {
-  prefs.begin("auth", false);
-  prefs.putString("user", user);
-  prefs.putString("hash", passHash);
-  prefs.end();
+static bool saveAuth(const char* user, const char* passHash) {
+  nvs_handle_t store;
+  if (nvs_open("auth", NVS_READWRITE, &store) != ESP_OK) return false;
+  char oldUser[33] = {}, oldHash[65] = {};
+  size_t userLen = sizeof(oldUser), hashLen = sizeof(oldHash);
+  bool hadUser = nvs_get_str(store, "user", oldUser, &userLen) == ESP_OK;
+  bool hadHash = nvs_get_str(store, "hash", oldHash, &hashLen) == ESP_OK;
+  bool saved = nvs_set_str(store, "user", user) == ESP_OK;
+  saved = (nvs_set_str(store, "hash", passHash) == ESP_OK) && saved;
+  saved = (nvs_commit(store) == ESP_OK) && saved;
+  if (!saved) {
+    // Restore the previous account as a best effort on a write failure.
+    if (hadUser) nvs_set_str(store, "user", oldUser); else nvs_erase_key(store, "user");
+    if (hadHash) nvs_set_str(store, "hash", oldHash); else nvs_erase_key(store, "hash");
+    nvs_commit(store);
+    nvs_close(store);
+    return false;
+  }
+  nvs_close(store);
   strncpy(authUser,     user,     32); authUser[32]   = '\0';
   strncpy(authPassHash, passHash, 64); authPassHash[64] = '\0';
   authConfigured = true;
+  return true;
 }
 
 static String extractCookieToken() {
@@ -906,6 +923,7 @@ uint32_t      hwStateBuildUs  = 0;    // /state: time spent building + flushing
 // the entire image; never call it from the hardware monitor's polling path.
 static uint32_t hwSketchSize = 0, hwSketchFree = 0;
 static bool backgroundFetchInFlight = false; // owned by loop(), released by polls
+static std::atomic<bool> weatherSearchNetworkBusy{false};
 
 void servicePageTransfers() {
   uint32_t started = micros();
@@ -959,9 +977,11 @@ static void hwResetPeaks() {
 // Wraps every handleClient() call in the low-priority network loop so the cost
 // is attributed. Calls left in the display state machines intentionally become
 // no-ops after the dedicated display task has started.
+static void serviceWeatherSearchCleanup();
 static void serviceHttp() {
   if (displayTaskHandle && xTaskGetCurrentTaskHandle() == displayTaskHandle) return;
   servicePageTransfers();
+  serviceWeatherSearchCleanup();
   server.handledUri[0] = '\0';
   uint32_t t0 = micros();
   server.handleClient();
@@ -1009,6 +1029,16 @@ bool     nowPlayingActive      = false;
 volatile bool npStopRequested  = false;
 
 uint8_t  npDisplayMode         = 0;
+volatile uint8_t npSourceMode = 0; // 0=Connect, 1=Spotify, 2=off
+static SemaphoreHandle_t spStorageMutex = nullptr;
+static std::atomic<bool> spResetting(false);
+
+bool npVisualizer=false;
+static inline bool npSpectrumActive() { return npVisualizer && npSourceMode == 0; }
+uint8_t npVisualizerStyle=0,npVisualizerSensitivity=50,npAudioLevels[8]={};
+uint32_t npAudioAt=0;
+portMUX_TYPE npAudioMux=portMUX_INITIALIZER_UNLOCKED;
+
 
 // Adaptive icon: shows a "video" glyph instead of the music note when the
 // detected playback source is a video player (set by Octoglow Connect).
@@ -1028,6 +1058,12 @@ const uint8_t* notifIconOverride = nullptr;
 bool     webAccessAlertActive  = false;
 bool     hideTileIcons         = false;
 bool     notifEnabled          = true;
+// Category 0 is the backward-compatible default for clients without a category.
+// The sender classifies applications; the clock owns the display preferences.
+static uint8_t notifCategoryMask = 0x0f;
+static bool notifGroupSources = false;
+static uint8_t notifCategoryIcon[4] = {};
+static char notifCategorySound[4][16] = {};
 
 bool     hideIconDate          = false;
 bool     hideIconTemp          = false;
@@ -1059,6 +1095,7 @@ uint8_t  iconSelNotif          = 0;
 uint8_t  iconSelNpMusic        = 0;
 uint8_t  iconSelNpVideo        = 0;
 uint8_t  iconSelNpPaused       = 0;
+uint8_t  iconSelNpSpotify      = 0;
 uint8_t  iconSelPressure       = 0;
 uint8_t  iconSelCurrency       = 0;
 uint8_t  iconSelIp             = 0;
@@ -1418,6 +1455,7 @@ bool              gameFpsWasActive = false;
 bool volumeEnabled = false;
 bool volumeWasActive = false;
 bool volumeAdaptiveIcon = true;
+uint8_t volumeDurationSec = 3;
 // Network task only publishes a small snapshot. The matrix task owns rendering.
 portMUX_TYPE volumeMux = portMUX_INITIALIZER_UNLOCKED;
 uint32_t volumeLastMs = 0;
@@ -1577,6 +1615,18 @@ uint16_t          nfscGaugeFull = NFSC_GAUGE_FULL_DEFAULT;
 // while you are somewhere else, and an alarm ringing behind another tile is an
 // alarm you can hear but cannot read. The order stays the user's to change.
 uint8_t  priorityOrder[NUM_PRIORITY_IDS] = { PRIORITY_ID_ALARM, PRIORITY_ID_LOW_BATTERY, PRIORITY_ID_VOLUME, PRIORITY_ID_NOTIF, PRIORITY_ID_BROWSER_DOWNLOADS, PRIORITY_ID_QBIT, PRIORITY_ID_BAMBU, PRIORITY_ID_OBS, PRIORITY_ID_VOICEMEETER, PRIORITY_ID_ETS2, PRIORITY_ID_BEAMNG, PRIORITY_ID_ASSETTO, PRIORITY_ID_NFSU2, PRIORITY_ID_NFSMW, PRIORITY_ID_NFSC, PRIORITY_ID_GAMEFPS, PRIORITY_ID_NOWPLAYING, PRIORITY_ID_STOPWATCH, PRIORITY_ID_TIMER, PRIORITY_ID_WEB };
+
+// False keeps the configured list precedence; true favors the most recently started activity.
+bool priorityRecentMode = false;
+
+// Keep interrupted notification and web-alert messages separately. A full
+// queue rejects new messages instead of silently discarding an existing one.
+struct PendingAlert { char text[204]; const uint8_t* icon; bool web; uint32_t sequence; };
+static constexpr int PENDING_ALERT_MAX = 4;
+static PendingAlert pendingAlerts[PENDING_ALERT_MAX];
+static int pendingAlertCount = 0;
+static bool pendingAlertNeedsInit = false;
+static bool alertRestorePending();
 
 // The host PC sends this via /batterystatus. Data expires if Connect stops.
 portMUX_TYPE batteryMux = portMUX_INITIALIZER_UNLOCKED;
@@ -2125,6 +2175,8 @@ char     webUiColors[32]       = "";
 #define START_MODE_WIFI 0
 #define START_MODE_AP   1
 uint8_t  defaultStartMode      = START_MODE_WIFI;
+bool     wifiAutoRetry         = true;
+uint16_t wifiRetrySec          = 30;
 
 // True while the panel belongs to the AP badge rather than to the tiles. Every
 // early return in loop() goes through this, so the one exception - AP picked as
@@ -2262,6 +2314,7 @@ uint8_t       buzzVolAuto      = 80;
 uint8_t       buzzVolAlarm     = 80;
 uint8_t       buzzVolTouch     = 80;
 char          buzzerPreset[16] = "calm";
+char          eventSoundStartup[16] = "none";
 char          eventSoundTile[16]  = "calm";
 char          eventSoundWifi[16]  = "urgent";
 char          eventSoundNotif[16] = "soft";
@@ -2910,7 +2963,8 @@ const uint8_t CHAR_DOT[1]   = {0x40};
 #define FONT_MODE_SHADOW  8
 #define FONT_MODE_TERMINAL 9
 #define FONT_MODE_BLOCK   10 // Mako with doubled vertical strokes
-#define FONT_MODE_COUNT   11
+#define FONT_MODE_SQUARISH 11 // Watchface square digits and matching capitals
+#define FONT_MODE_COUNT   12
 // The widest glyph any of our fonts draws (Bold's M and W); every buffer that
 // takes one glyph's columns is this big.
 #define TIKO_MAX_COLS 7
@@ -2925,6 +2979,7 @@ uint8_t boldGetChar(char ch, uint8_t size, uint8_t* buf);
 uint8_t italicGetChar(char ch, uint8_t size, uint8_t* buf);
 uint8_t hopGetChar(char ch, uint8_t size, uint8_t* buf);
 uint8_t blockGetChar(char ch, uint8_t size, uint8_t* buf);
+uint8_t squarishGetChar(char ch, uint8_t size, uint8_t* buf);
 // A font id the interface may set: one this build draws, not a retired one.
 static inline bool fontModeOk(int m) {
   return m >= 0 && m < FONT_MODE_COUNT && m != FONT_MODE_SHADOW && m != FONT_MODE_TERMINAL;
@@ -2941,6 +2996,7 @@ static inline uint8_t pixGetChar(uint8_t m, char ch, uint8_t size, uint8_t* buf)
     case FONT_MODE_ITALIC:  return italicGetChar(ch, size, buf);
     case FONT_MODE_HOP:     return hopGetChar(ch, size, buf);
     case FONT_MODE_BLOCK:   return blockGetChar(ch, size, buf);
+    case FONT_MODE_SQUARISH: return squarishGetChar(ch, size, buf);
     default:                return tikoGetChar(ch, size, buf);
   }
 }
@@ -3512,6 +3568,58 @@ uint8_t blockGetChar(char ch, uint8_t size, uint8_t* buf) {
   return n;
 }
 
+static const uint8_t HW_SQUARE_DIGITS[10][5] = {
+  {0x7F, 0x41, 0x41, 0x41, 0x7F},
+  {0x00, 0x00, 0x7F, 0x00, 0x00},
+  {0x79, 0x49, 0x49, 0x49, 0x4F},
+  {0x49, 0x49, 0x49, 0x49, 0x7F},
+  {0x0F, 0x08, 0x08, 0x08, 0x7F},
+  {0x4F, 0x49, 0x49, 0x49, 0x79},
+  {0x7F, 0x49, 0x49, 0x49, 0x79},
+  {0x01, 0x01, 0x01, 0x01, 0x7F},
+  {0x7F, 0x49, 0x49, 0x49, 0x7F},
+  {0x4F, 0x49, 0x49, 0x49, 0x7F},
+};
+static const uint8_t SQUARISH_LETTERS[26][5] = {
+  {0x7F, 0x09, 0x09, 0x09, 0x7F}, // A
+  {0x7F, 0x49, 0x49, 0x49, 0x36}, // B
+  {0x7F, 0x41, 0x41, 0x41, 0x41}, // C
+  {0x7F, 0x41, 0x41, 0x41, 0x3E}, // D
+  {0x7F, 0x49, 0x49, 0x49, 0x41}, // E
+  {0x7F, 0x09, 0x09, 0x09, 0x01}, // F
+  {0x7F, 0x41, 0x49, 0x49, 0x79}, // G
+  {0x7F, 0x08, 0x08, 0x08, 0x7F}, // H
+  {0x41, 0x41, 0x7F, 0x41, 0x41}, // I
+  {0x70, 0x40, 0x41, 0x7F, 0x01}, // J
+  {0x7F, 0x08, 0x14, 0x22, 0x41}, // K
+  {0x7F, 0x40, 0x40, 0x40, 0x40}, // L
+  {0x7F, 0x02, 0x0C, 0x02, 0x7F}, // M
+  {0x7F, 0x06, 0x08, 0x30, 0x7F}, // N
+  {0x7F, 0x41, 0x41, 0x41, 0x7F}, // O
+  {0x7F, 0x09, 0x09, 0x09, 0x0F}, // P
+  {0x7F, 0x41, 0x51, 0x21, 0x5F}, // Q
+  {0x7F, 0x09, 0x19, 0x29, 0x46}, // R
+  {0x4F, 0x49, 0x49, 0x49, 0x79}, // S
+  {0x01, 0x01, 0x7F, 0x01, 0x01}, // T
+  {0x7F, 0x40, 0x40, 0x40, 0x7F}, // U
+  {0x0F, 0x30, 0x40, 0x30, 0x0F}, // V
+  {0x7F, 0x40, 0x78, 0x40, 0x7F}, // W
+  {0x63, 0x14, 0x08, 0x14, 0x63}, // X
+  {0x03, 0x04, 0x78, 0x04, 0x03}, // Y
+  {0x61, 0x51, 0x49, 0x45, 0x43} // Z
+};
+// Squarish uses capitals for both cases; punctuation falls back to Mako.
+uint8_t squarishGetChar(char ch, uint8_t size, uint8_t* buf) {
+  char upper = (ch >= 'a' && ch <= 'z') ? ch - 32 : ch;
+  const uint8_t* glyph = nullptr;
+  if (upper >= '0' && upper <= '9') glyph = HW_SQUARE_DIGITS[upper - '0'];
+  else if (upper >= 'A' && upper <= 'Z') glyph = SQUARISH_LETTERS[upper - 'A'];
+  if (!glyph) return makoGetChar(ch, size, buf);
+  uint8_t count = size < 5 ? size : 5;
+  memcpy(buf, glyph, count);
+  return count;
+}
+
 // The degree sign our own fonts draw next to a temperature (3 columns).
 static inline const uint8_t* pixDeg(uint8_t m) {
   switch (m) {
@@ -3520,6 +3628,7 @@ static inline const uint8_t* pixDeg(uint8_t m) {
     case FONT_MODE_SEGFILL: return SEGFILL_DEG;
     case FONT_MODE_BOLD:    return BOLD_DEG;
     case FONT_MODE_BLOCK:   return MAKO_DEG;
+    case FONT_MODE_SQUARISH: return BOLD_DEG;
     default:                return TIKO_DEG;   // Tiko, and Italic (Mako's ring is the same)
   }
 }
@@ -3926,6 +4035,13 @@ const uint8_t objectFocusIcon[8]  = {0xC3, 0x81, 0x18, 0x18, 0x00, 0x3C, 0x81, 0
 const uint8_t infoIcon[8]         = {0x00, 0x18, 0x18, 0x00, 0x18, 0x18, 0x18, 0x00};
 const uint8_t chipIcon[8]         = {0x24, 0x7E, 0xC3, 0x5A, 0x5A, 0xC3, 0x7E, 0x24};
 
+const uint8_t settingsExtraIcon[8] = {0x18, 0x5A, 0x3C, 0xE7, 0xE7, 0x3C, 0x5A, 0x18};
+const uint8_t handsetExtraIcon[8] = {0x60, 0xF0, 0xE0, 0xC0, 0xE0, 0x76, 0x3F, 0x1E};
+const uint8_t controllerExtraIcon[8] = {0x00, 0x7E, 0xDD, 0x8B, 0xDF, 0xE7, 0xC3, 0x00};
+const uint8_t heartExtraIcon[8] = {0x66, 0xFF, 0xFF, 0xFF, 0x7E, 0x3C, 0x18, 0x00};
+const uint8_t homeExtraIcon[8] = {0x18, 0x3C, 0x7E, 0xFF, 0x7E, 0x66, 0x66, 0x66};
+const uint8_t mugExtraIcon[8] = {0x50, 0x28, 0x00, 0xFC, 0xFF, 0xFD, 0xFF, 0x78};
+
 // Master catalog of every icon selectable in the "Icon Settings" picker
 // (all pre-existing tile icons + the new ones above). The index used by
 // iconSel*/iconWx* settings is (position in this array + 1); 0 means
@@ -3975,7 +4091,13 @@ const IconCatalogEntry ICON_CATALOG[] = {
   { "warning",   warningIcon },
   { "focus",     objectFocusIcon },
   { "info",      infoIcon },
-  { "chip",      chipIcon }
+  { "chip",      chipIcon },
+  { "settings_extra", settingsExtraIcon },
+  { "handset_extra", handsetExtraIcon },
+  { "controller_extra", controllerExtraIcon },
+  { "heart_extra", heartExtraIcon },
+  { "home_extra", homeExtraIcon },
+  { "mug_extra", mugExtraIcon }
 };
 #define ICON_CATALOG_COUNT (sizeof(ICON_CATALOG) / sizeof(ICON_CATALOG[0]))
 
@@ -4089,7 +4211,34 @@ static inline const uint8_t* npFallbackIcon() {
 // Music override or the Video override depending on the currently
 // detected source, falling back to npFallbackIcon() (which respects
 // Adaptive Icon) when the relevant override is left on Auto.
+// Small 8x8 spectrum; smooth on the display task, never on the HTTP worker.
+static bool npSpectrumPixel(uint8_t style, int height, int y) {
+  if (height <= 0) return false;
+  switch (style) {
+    case 1: return y >= 4 - (height + 1) / 2 && y < 4 + height / 2;
+    case 2: return y == 7 - min(height, 7);
+    case 3: return y >= 8 - height && ((7 - y) % 2 == 0);
+    case 4: return y == 4 - (height + 1) / 2 || y == 3 + height / 2;
+    default: return y >= 8 - height;
+  }
+}
+static const uint8_t* npSpectrumIcon(){
+ static uint8_t rows[8];static float smooth[8]={};static uint32_t previous=0;
+ uint32_t now=millis(),at;uint8_t levels[8];
+ portENTER_CRITICAL(&npAudioMux);memcpy(levels,npAudioLevels,8);at=npAudioAt;portEXIT_CRITICAL(&npAudioMux);
+ float dt=min((uint32_t)(now-previous),(uint32_t)100)/1000.0f;previous=now;memset(rows,0,8);
+ static uint8_t previousSensitivity=255;static float gain=1;
+ if(previousSensitivity!=npVisualizerSensitivity){previousSensitivity=npVisualizerSensitivity;gain=powf(10.f,(npVisualizerSensitivity-50)/80.f);}
+ for(int x=0;x<8;x++){float v=!npIsPaused&&(uint32_t)(now-at)<1500?min(1.f,levels[x]/255.0f*gain):0;
+   smooth[x]+=(v-smooth[x])*min(1.0f,dt*(v>smooth[x]?25:8));int h=constrain((int)roundf(smooth[x]*8),0,8);
+   for(int y=0;y<8;y++){bool lit=npSpectrumPixel(npVisualizerStyle,h,y);
+     if(lit)rows[y]|=0x80>>x;}
+ }return rows;
+}
+static const uint8_t spotifyIcon[8] = {0x3C,0x7E,0xC3,0xBD,0x9D,0x8D,0x7E,0x3C};
 static inline const uint8_t* npResolvedIcon() {
+  if (npSourceMode == 1) return resolveTileIcon(iconSelNpSpotify, spotifyIcon);
+  if(npSpectrumActive())return npSpectrumIcon();
   uint8_t sel = npIsPaused ? iconSelNpPaused : npIsVideoSource ? iconSelNpVideo : iconSelNpMusic;
   return resolveTileIcon(sel, npFallbackIcon());
 }
@@ -4886,8 +5035,11 @@ static bool currencyFetchOne(const char* base, const char* quote, const char* da
   if (WiFi.status() != WL_CONNECTED) return false;
   String url = "https://api.frankfurter.dev/v1/" + String(dateStr) +
                "?base=" + String(base) + "&symbols=" + String(quote);
+  if (!TIME_LOOKS_VALID(time(nullptr))) return false;
+  WiFiClientSecure tls;
+  tls.setCACert(EXTERNAL_SERVICE_CA_PEM);
   HTTPClient http;
-  http.begin(url);
+  if (!http.begin(tls, url)) return false;
   http.setTimeout(8000);
   int code = http.GET();
   bool ok = false;
@@ -4968,13 +5120,13 @@ static void currencyFetchTask(void* pv) {
 }
 
 void currencyFetch() {
-  if (currencyFetchBusy || currencyFetchReady || backgroundFetchInFlight) return;
+  if (currencyFetchBusy || currencyFetchReady || backgroundFetchInFlight || weatherSearchNetworkBusy.load()) return;
 
   lastCurrencyFetch  = millis(); // stamp now so loop() doesn't re-trigger every iteration
   currencyFetchBusy  = true;
   currencyFetchReady = false;
   backgroundFetchInFlight = true;
-  if (xTaskCreatePinnedToCore(currencyFetchTask, "currFetch", 8192, nullptr, 1, &currencyFetchTaskHandle, 0) != pdPASS) {
+  if (xTaskCreatePinnedToCore(currencyFetchTask, "currFetch", 12288, nullptr, 1, &currencyFetchTaskHandle, 0) != pdPASS) {
     currencyFetchBusy = false;
     backgroundFetchInFlight = false;
   }
@@ -5185,8 +5337,11 @@ static bool socialFetchYouTube(int i, uint32_t& out, uint8_t& err) {
 
   String url = "https://www.googleapis.com/youtube/v3/channels?part=statistics&" +
                param + "&key=" + urlEncode(String(social[i].apiKey));
+  if (!TIME_LOOKS_VALID(time(nullptr))) return false;
+  WiFiClientSecure tls;
+  tls.setCACert(EXTERNAL_SERVICE_CA_PEM);
   HTTPClient http;
-  http.begin(url);
+  if (!http.begin(tls, url)) return false;
   http.setTimeout(8000);
   int code = http.GET();
   bool ok = false;
@@ -5236,14 +5391,14 @@ static void socialFetchTask(void* pv) {
 
 void socialFetch(int i) {
   if (i < 0 || i >= SOCIAL_COUNT) return;
-  if (socialFetchBusy || socialFetchReady || backgroundFetchInFlight) return;
+  if (socialFetchBusy || socialFetchReady || backgroundFetchInFlight || weatherSearchNetworkBusy.load()) return;
   if (WiFi.status() != WL_CONNECTED) return;
   lastSocialFetch[i] = millis();
   socialFetchIdx   = i;
   socialFetchBusy  = true;
   socialFetchReady = false;
   backgroundFetchInFlight = true;
-  if (xTaskCreatePinnedToCore(socialFetchTask, "socFetch", 8192, nullptr, 1, nullptr, 0) != pdPASS) {
+  if (xTaskCreatePinnedToCore(socialFetchTask, "socFetch", 12288, nullptr, 1, nullptr, 0) != pdPASS) {
     socialFetchBusy = false;
     backgroundFetchInFlight = false;
   }
@@ -5588,21 +5743,7 @@ bool ets2Tick() {
 
   if (millis() - lastEts2Ms > ETS2_TIMEOUT_MS) {
     ets2Active = false;
-    beginP2CCapture();
-    if (!ensureCircuitSlot()) {
-      finishP2CTransition();
-      return false;
-    }
-    CycleItem& cur = items[currentSlot];
-    if (cur.id == ITEM_NOW_PLAYING) npInit();
-    else if (cur.id == ITEM_WEATHER) weatherInit();
-    else if (cur.id == ITEM_MEMENTO) mementoInit();
-    else if (cur.id == ITEM_COUNTDOWN) countdownInit();
-    else if (cur.id == ITEM_CANVAS) drawCanvas();
-    else if (cur.id == ITEM_CURRENCY) currencyInit();
-    else if (socialIndexForItem(cur.id) >= 0) socialInit(cur.id);
-    else { gLastStaticDrawMs = 0; gStaticDrawDone = false; }
-    finishP2CTransition();
+    resumeCircuitTileFromPriority();
     return false;
   }
 
@@ -5946,18 +6087,7 @@ static int hwPutCols(uint8_t* fb, int col, const uint8_t* g, int n, int shift) {
 // Seconds skin: 5x7 square hours/minutes and top-aligned 3x5 seconds.
 // Its fixed columns fill all 32 pixels: HH at 0/6, MM at 13/19, SS at 25/29.
 // The two-column hour/minute gap replaces the colon in this skin only.
-static const uint8_t HW_SQUARE_DIGITS[10][5] = {
-  {0x7F, 0x41, 0x41, 0x41, 0x7F},
-  {0x00, 0x00, 0x7F, 0x00, 0x00},
-  {0x79, 0x49, 0x49, 0x49, 0x4F},
-  {0x49, 0x49, 0x49, 0x49, 0x7F},
-  {0x0F, 0x08, 0x08, 0x08, 0x7F},
-  {0x4F, 0x49, 0x49, 0x49, 0x79},
-  {0x7F, 0x49, 0x49, 0x49, 0x79},
-  {0x01, 0x01, 0x01, 0x01, 0x7F},
-  {0x7F, 0x49, 0x49, 0x49, 0x7F},
-  {0x4F, 0x49, 0x49, 0x49, 0x7F},
-};
+
 static const uint8_t HW_SQUARE_SECONDS[10][3] = {
   {0x1F, 0x11, 0x1F}, {0x00, 0x1F, 0x00},
   {0x1D, 0x15, 0x17}, {0x15, 0x15, 0x1F},
@@ -6076,7 +6206,7 @@ void npBuildBuffer() {
   sanitizeUtf8(nowPlayingBuf, cleanBuf, sizeof(cleanBuf));
 
   npColCount = 0;
-  if (scrollIconInBuffer(scrollTypeNowPlaying) && !hideIconNowPlaying) {
+  if ((!npSpectrumActive() && scrollIconInBuffer(scrollTypeNowPlaying)) && !hideIconNowPlaying) {
     scrollBufPrependIcon(npColBuf, npColCount, NP_COL_MAX, npResolvedIcon(), NP_ICON_COLS);
   }
   for (int ci = 0; cleanBuf[ci] != '\0' && npColCount < NP_COL_MAX - 12; ci++) {
@@ -6089,7 +6219,7 @@ void npBuildBuffer() {
 void npDrawAtPos(int pos) {
   mx.update(MD_MAX72XX::OFF);
 
-  if (!hideIconNowPlaying && !scrollIconInBuffer(scrollTypeNowPlaying)) {
+  if (!hideIconNowPlaying && !(!npSpectrumActive() && scrollIconInBuffer(scrollTypeNowPlaying))) {
 
     // Resolved once rather than 64 times inside the loop below.
     const uint8_t* npIconBmp = npResolvedIcon();
@@ -6104,7 +6234,7 @@ void npDrawAtPos(int pos) {
     mx.setColumn(31 - NP_ICON_COLS, 0x00);
   }
 
-  bool fullWidth = hideIconNowPlaying || scrollIconInBuffer(scrollTypeNowPlaying);
+  bool fullWidth = hideIconNowPlaying || (!npSpectrumActive() && scrollIconInBuffer(scrollTypeNowPlaying));
   int textOffset = fullWidth ? 0 : (NP_ICON_COLS + NP_SEP_COLS);
   int textCols   = fullWidth ? 32 : NP_TEXT_COLS;
   for (int col = 0; col < textCols; col++) {
@@ -7422,44 +7552,13 @@ void ssTick() {
 }
 
 void resumeAfterNotif() {
-  if (ets2Active) {
-    ets2LastSpeed = -1;
-    ets2Init();
-    return;
-  }
-  beginP2CCapture();
-  if (!ensureCircuitSlot()) {
-    finishP2CTransition();
-    return;
-  }
-  CycleItem& cur = items[currentSlot];
-  if (cur.id == ITEM_NOW_PLAYING) {
-    npInit();
-  } else if (cur.id == ITEM_WEATHER) {
-    weatherInit();
-  } else if (cur.id == ITEM_MEMENTO) {
-    mementoInit();
-  } else if (cur.id == ITEM_COUNTDOWN) {
-    countdownInit();
-  } else if (cur.id == ITEM_CANVAS) {
-    drawCanvas();
-  } else if (cur.id == ITEM_SCREENSAVER) {
-    ssRender();
-  } else if (cur.id == ITEM_CURRENCY) {
-    currencyInit();
-  } else if (socialIndexForItem(cur.id) >= 0) {
-    socialInit(cur.id);
-  } else {
-    mx.update(MD_MAX72XX::OFF);
-    for (int i = 0; i < 32; i++) mx.setColumn(i, 0x00);
-    mxCommit();
-    gLastStaticDrawMs = 0;
-    gStaticDrawDone   = false;
-  }
-  finishP2CTransition();
+  if (!notifActive) alertRestorePending();
+  resumeCircuitTileFromPriority();
 }
+
 bool notifTick() {
   if (!notifActive) return false;
+  if (pendingAlertNeedsInit) { pendingAlertNeedsInit = false; notifInit(); }
   unsigned long now = millis();
   switch (notifState) {
     case NP_SHOW_START:
@@ -7788,7 +7887,7 @@ bool npPriorityTick() {
             npInit();
             break;
           }
-          npScrollPos = -((hideIconNowPlaying || scrollIconInBuffer(scrollTypeNowPlaying)) ? 32 : NP_TEXT_COLS);
+          npScrollPos = -((hideIconNowPlaying || (!npSpectrumActive() && scrollIconInBuffer(scrollTypeNowPlaying))) ? 32 : NP_TEXT_COLS);
         }
         npDrawAtPos(npScrollPos);
       }
@@ -7796,7 +7895,7 @@ bool npPriorityTick() {
     }
 
     case NP_SCROLL_RIGHT: {
-      int maxPos = npColCount - ((hideIconNowPlaying || scrollIconInBuffer(scrollTypeNowPlaying)) ? 32 : NP_TEXT_COLS);
+      int maxPos = npColCount - ((hideIconNowPlaying || (!npSpectrumActive() && scrollIconInBuffer(scrollTypeNowPlaying))) ? 32 : NP_TEXT_COLS);
       if (maxPos <= 0) {
         npState = NP_PAUSE_SHORT;
         npPauseStartMs = now;
@@ -8113,6 +8212,15 @@ static int           wxFetchHumidity;
 static char          wxFetchDesc[sizeof(weatherDesc)];
 static char          wxFetchCondition[sizeof(weatherCondition)];
 static volatile uint8_t wxFetchErr = API_ERR_NONE;
+// Changes and requests are versioned so a result for old coordinates or a
+// replaced key cannot be mistaken for the newly saved settings.
+static uint32_t weatherConfigRevision = 0, weatherFetchRevision = 0;
+static bool weatherSyncPending = false, weatherSyncStarted = false;
+static uint8_t weatherSyncError = API_ERR_NONE;
+static void markWeatherSyncNeeded() {
+  ++weatherConfigRevision; weatherSyncPending = true; weatherSyncStarted = true;
+  weatherSyncError = API_ERR_NONE; lastWeatherFetch = 0;
+}
 
 static void weatherFetchTask(void* pv) {
   bool ok = false;
@@ -8121,10 +8229,12 @@ static void weatherFetchTask(void* pv) {
     fail = API_ERR_NO_ANSWER;
     char url[256];
     snprintf(url, sizeof(url),
-      "http://api.openweathermap.org/data/2.5/weather?lat=%.4f&lon=%.4f&appid=%s&units=metric&lang=%s",
+      "https://api.openweathermap.org/data/2.5/weather?lat=%.4f&lon=%.4f&appid=%s&units=metric&lang=%s",
       weatherLat, weatherLon, weatherApiKey, weatherLang);
+    WiFiClientSecure tls;
+    tls.setCACert(OPENWEATHER_CA_PEM);
     HTTPClient http;
-    http.begin(url);
+    http.begin(tls, url);
     http.setTimeout(5000);
     int code = http.GET();
     if (code == 200) {
@@ -8161,16 +8271,18 @@ static void weatherFetchTask(void* pv) {
 
 void weatherFetch() {
   if (strlen(weatherApiKey) == 0) return;
-  if (WiFi.status() != WL_CONNECTED) return;
-  if (weatherFetchBusy || weatherFetchReady || backgroundFetchInFlight) return;
+  if (WiFi.status() != WL_CONNECTED || !TIME_LOOKS_VALID(time(nullptr))) return;
+  if (weatherFetchBusy || weatherFetchReady || backgroundFetchInFlight || weatherSearchNetworkBusy.load()) return;
 
   lastWeatherFetch  = millis(); // stamp now so loop() doesn't re-trigger every iteration
   weatherFetchBusy  = true;
+  weatherFetchRevision = weatherConfigRevision;
   weatherFetchReady = false;
   backgroundFetchInFlight = true;
-  if (xTaskCreatePinnedToCore(weatherFetchTask, "wxFetch", 8192, nullptr, 1, &weatherFetchTaskHandle, 0) != pdPASS) {
+  if (xTaskCreatePinnedToCore(weatherFetchTask, "wxFetch", 12288, nullptr, 1, &weatherFetchTaskHandle, 0) != pdPASS) {
     weatherFetchBusy = false;
     backgroundFetchInFlight = false;
+    if (weatherSyncPending) { weatherSyncPending = false; weatherSyncError = API_ERR_NO_ANSWER; }
   }
 }
 
@@ -8179,6 +8291,11 @@ static void weatherFetchPoll() {
   if (!weatherFetchReady || weatherFetchBusy) return;
   weatherFetchReady = false;
   backgroundFetchInFlight = false;
+  if (weatherFetchRevision != weatherConfigRevision) { lastWeatherFetch = 0; return; }
+  if (weatherSyncPending) {
+    weatherSyncPending = false;
+    weatherSyncError = wxFetchOk ? API_ERR_NONE : (wxFetchErr ? wxFetchErr : API_ERR_NO_ANSWER);
+  }
   if (wxFetchOk) {
     weatherTempC    = wxFetchTempC;
     weatherHumidity = wxFetchHumidity;
@@ -8563,11 +8680,11 @@ bool bambuPriorityTick() {
   return true;
 }
 
-// Volume events expire three seconds after the latest update, including across millis wrap.
+// Volume events expire after the configured duration, including across millis wrap.
 static bool volumeSnapshot(int& packed) {
   portENTER_CRITICAL(&volumeMux);
   packed = volumePacked;
-  bool live = volumeReceived && (uint32_t)(millis() - volumeLastMs) < 3000;
+  bool live = volumeReceived && (uint32_t)(millis() - volumeLastMs) < (uint32_t)volumeDurationSec * 1000UL;
   portEXIT_CRITICAL(&volumeMux);
   return live;
 }
@@ -9511,36 +9628,114 @@ bool nfscPriorityTick() {
   return true;
 }
 
-bool higherPriorityTileActive(uint8_t id) {
-  int rank = -1;
-  for (int i = 0; i < NUM_PRIORITY_IDS; i++) if (priorityOrder[i] == id) { rank = i; break; }
-  if (rank < 0) return false;
-  for (int i = 0; i < rank; i++) {
-    switch (priorityOrder[i]) {
-      case PRIORITY_ID_NOTIF:      if (notifActive && !webAccessAlertActive) return true; break;
-      case PRIORITY_ID_WEB:        if (notifActive &&  webAccessAlertActive) return true; break;
-      case PRIORITY_ID_ETS2:       if (ets2Live()) return true; break;
-      case PRIORITY_ID_VOICEMEETER: if (vmLive()) return true; break;
-      case PRIORITY_ID_BROWSER_DOWNLOADS: if (browserDownloadsLive()) return true; break;
-      case PRIORITY_ID_QBIT:       if (qbitLive()) return true; break;
-      case PRIORITY_ID_BAMBU:      if (bambuLive()) return true; break;
-      case PRIORITY_ID_OBS:        if (obsLive()) return true; break;
-      case PRIORITY_ID_BEAMNG:     if (beamngLive()) return true; break;
-      case PRIORITY_ID_ASSETTO:    if (assettoLive()) return true; break;
-      case PRIORITY_ID_GAMEFPS:    if (gameFpsLive()) return true; break;
-      case PRIORITY_ID_VOLUME:     if (volumeLive()) return true; break;
-      case PRIORITY_ID_NFSU2:      if (nfsu2Live()) return true; break;
-      case PRIORITY_ID_NFSMW:      if (nfsmwLive()) return true; break;
-      case PRIORITY_ID_NFSC:       if (nfscLive()) return true; break;
-      case PRIORITY_ID_LOW_BATTERY:
-        if (lowBatteryAllowed() &&
-            (int32_t)(batteryAlertUntilMs - millis()) > 0) return true;
-        break;
-      case PRIORITY_ID_NOWPLAYING: if (npPriorityLive()) return true; break;
-      case PRIORITY_ID_STOPWATCH:  if (swRunning) return true; break;
-      case PRIORITY_ID_TIMER:      if (timerRunning || timerFinished) return true; break;
-      case PRIORITY_ID_ALARM:      if (alarmRinging) return true; break;
+// Keep the original tile predicates in one place for both scheduling modes.
+static bool priorityActivityLive(uint8_t id) {
+  switch (id) {
+    case PRIORITY_ID_NOTIF: return notifActive && !webAccessAlertActive;
+    case PRIORITY_ID_WEB: return notifActive && webAccessAlertActive;
+    case PRIORITY_ID_ETS2: return ets2Live();
+    case PRIORITY_ID_VOICEMEETER: return vmLive();
+    case PRIORITY_ID_BROWSER_DOWNLOADS: return browserDownloadsLive();
+    case PRIORITY_ID_QBIT: return qbitLive();
+    case PRIORITY_ID_BAMBU: return bambuLive();
+    case PRIORITY_ID_OBS: return obsLive();
+    case PRIORITY_ID_BEAMNG: return beamngLive();
+    case PRIORITY_ID_ASSETTO: return assettoLive();
+    case PRIORITY_ID_GAMEFPS: return gameFpsLive();
+    case PRIORITY_ID_VOLUME: return volumeLive();
+    case PRIORITY_ID_NFSU2: return nfsu2Live();
+    case PRIORITY_ID_NFSMW: return nfsmwLive();
+    case PRIORITY_ID_NFSC: return nfscLive();
+    case PRIORITY_ID_LOW_BATTERY: return lowBatteryAllowed() && (int32_t)(batteryAlertUntilMs - millis()) > 0;
+    case PRIORITY_ID_NOWPLAYING: return npPriorityLive();
+    case PRIORITY_ID_STOPWATCH: return swRunning;
+    case PRIORITY_ID_TIMER: return timerRunning || timerFinished;
+    case PRIORITY_ID_ALARM: return alarmRinging;
+  }
+  return false;
+}
+
+// Track inactive-to-active edges, not incoming telemetry updates: a running
+// song or game must not repeatedly overtake a newer notification.
+static bool priorityObserved[NUM_PRIORITY_IDS] = {};
+static uint32_t priorityStarted[NUM_PRIORITY_IDS] = {};
+static uint32_t prioritySequence = 0;
+static uint8_t priorityEffective[NUM_PRIORITY_IDS];
+static void priorityMarkArrival(uint8_t id) {
+  if (!priorityRecentMode || id >= NUM_PRIORITY_IDS) return;
+  priorityStarted[id] = ++prioritySequence;
+  priorityObserved[id] = true;
+}
+static const uint8_t* effectivePriorityOrder() {
+  for (int i = 0; i < NUM_PRIORITY_IDS; ++i) {
+    uint8_t id = priorityOrder[i];
+    bool live = priorityActivityLive(id);
+    if (live && !priorityObserved[id]) priorityStarted[id] = ++prioritySequence;
+    priorityObserved[id] = live;
+    priorityEffective[i] = id;
+  }
+  if (!priorityRecentMode) return priorityOrder;
+  // Retain ended activities' ranks long enough for their tick to clean up and
+  // hand the screen to the next still-active activity before the circuit.
+  for (int i = 1; i < NUM_PRIORITY_IDS; ++i) {
+    uint8_t id = priorityEffective[i]; int j = i;
+    while (j > 0 && (int32_t)(priorityStarted[id] - priorityStarted[priorityEffective[j-1]]) > 0) {
+      priorityEffective[j] = priorityEffective[j-1]; --j;
     }
+    priorityEffective[j] = id;
+  }
+  return priorityEffective;
+}
+
+bool higherPriorityTileActive(uint8_t id) {
+  // A newly arrived notification/alert is itself the newest activity.
+  if (priorityRecentMode && (id == PRIORITY_ID_NOTIF || id == PRIORITY_ID_WEB)) return false;
+  const uint8_t* order = effectivePriorityOrder();
+  for (int i = 0; i < NUM_PRIORITY_IDS; ++i) {
+    if (order[i] == id) return false;
+    if (priorityActivityLive(order[i])) return true;
+  }
+  return false;
+}
+
+// Store a message without touching the one currently on the panel.
+static bool alertQueue(const char* text, const uint8_t* icon, bool web, uint32_t sequence) {
+  if (pendingAlertCount >= PENDING_ALERT_MAX) return false;
+  PendingAlert& item = pendingAlerts[pendingAlertCount++];
+  strncpy(item.text, text, sizeof(item.text)-1); item.text[sizeof(item.text)-1] = '\0';
+  item.icon = icon; item.web = web; item.sequence = sequence;
+  return true;
+}
+static bool alertQueueCurrent() {
+  if (!notifActive) return true;
+  effectivePriorityOrder();
+  uint8_t id = webAccessAlertActive ? PRIORITY_ID_WEB : PRIORITY_ID_NOTIF;
+  return alertQueue(notifBuf, notifIconOverride, webAccessAlertActive, priorityStarted[id]);
+}
+static int alertRank(bool web) {
+  uint8_t id = web ? PRIORITY_ID_WEB : PRIORITY_ID_NOTIF;
+  for (int i=0; i<NUM_PRIORITY_IDS; ++i) if (priorityOrder[i] == id) return i;
+  return NUM_PRIORITY_IDS;
+}
+static bool alertRestorePending() {
+  while (pendingAlertCount > 0) {
+    int best=0;
+    for (int i=1; i<pendingAlertCount; ++i) {
+      bool before = priorityRecentMode
+        ? (int32_t)(pendingAlerts[i].sequence - pendingAlerts[best].sequence) > 0
+        : alertRank(pendingAlerts[i].web) < alertRank(pendingAlerts[best].web);
+      if (before) best=i;
+    }
+    PendingAlert item = pendingAlerts[best];
+    for (int i=best+1; i<pendingAlertCount; ++i) pendingAlerts[i-1]=pendingAlerts[i];
+    --pendingAlertCount;
+    if (item.web ? !webAccessEnabled : !notifEnabled) continue;
+    strncpy(notifBuf, item.text, sizeof(notifBuf)-1); notifBuf[sizeof(notifBuf)-1] = '\0';
+    notifIconOverride=item.icon; webAccessAlertActive=item.web; notifActive=true;
+    uint8_t id=item.web ? PRIORITY_ID_WEB : PRIORITY_ID_NOTIF;
+    priorityStarted[id]=item.sequence; priorityObserved[id]=true;
+    pendingAlertNeedsInit=true;
+    return true;
   }
   return false;
 }
@@ -10026,6 +10221,22 @@ static bool ensureCircuitSlot() {
   return true;
 }
 
+// A priority interruption can leave the circuit tile almost expired. Choose
+// its successor before drawing the P2C frame, avoiding an immediate second
+// transition. Keep a sole remaining tile by starting its interval again.
+static void prepareCircuitAfterPriority() {
+  if (!followCurrentSlot()) { ensureCircuitSlot(); return; }
+  unsigned long duration = (unsigned long)items[currentSlot].durationSec * 1000UL;
+  unsigned long elapsed = millis() - slotStartMs;
+  if (elapsed < duration && duration - elapsed >= 1000UL) return;
+  int next = nextActiveSlot(currentSlot);
+  if (next >= 0) {
+    setCurrentSlot(next);
+    slotStartMs = millis();
+    resetSlotState();
+  }
+}
+
 void drawCircuitTileFrame() {
   if (!ensureCircuitSlot()) return;
   gCircuitBlank = false;
@@ -10126,76 +10337,78 @@ static uint32_t takeDisplayOps() {
 
 // Rebuild whichever renderer actually owns the panel after a web-side state
 // change. Priority order is honoured here just as it is in displayLoopTick().
-static void initVisibleDisplay() {
-  if (ipShowActive) {
-    ipInit();
-    return;
-  }
-  for (int pi = 0; pi < NUM_PRIORITY_IDS; pi++) {
-    switch (priorityOrder[pi]) {
+static bool initPriorityDisplay(uint8_t id) {
+    switch (id) {
       case PRIORITY_ID_NOTIF:
-        if (notifActive && !webAccessAlertActive) { notifInit(); return; }
+        if (notifActive && !webAccessAlertActive) { notifInit(); return true; }
         break;
       case PRIORITY_ID_WEB:
-        if (notifActive && webAccessAlertActive) { notifInit(); return; }
+        if (notifActive && webAccessAlertActive) { notifInit(); return true; }
         break;
       case PRIORITY_ID_ETS2:
-        if (ets2Live()) { ets2Init(); return; }
+        if (ets2Live()) { ets2Init(); return true; }
         break;
       case PRIORITY_ID_VOICEMEETER:
-        if (vmLive()) { vmDrawLatestFrame(); return; }
+        if (vmLive()) { vmDrawLatestFrame(); return true; }
         break;
       case PRIORITY_ID_BROWSER_DOWNLOADS:
-        if (browserDownloadsLive()) { browserDownloadsDraw(); return; }
+        if (browserDownloadsLive()) { browserDownloadsDraw(); return true; }
         break;
       case PRIORITY_ID_QBIT:
-        if (qbitLive()) { qbitDraw(); return; }
+        if (qbitLive()) { qbitDraw(); return true; }
         break;
       case PRIORITY_ID_BAMBU:
-        if (bambuLive()) { bambuDraw(); return; }
+        if (bambuLive()) { bambuDraw(); return true; }
         break;
       case PRIORITY_ID_OBS:
-        if (obsLive()) { obsInit(); return; }
+        if (obsLive()) { obsInit(); return true; }
         break;
       case PRIORITY_ID_BEAMNG:
-        if (beamngLive()) { beamngInit(); return; }
+        if (beamngLive()) { beamngInit(); return true; }
         break;
       case PRIORITY_ID_ASSETTO:
-        if (assettoLive()) { assettoInit(); return; }
+        if (assettoLive()) { assettoInit(); return true; }
         break;
       case PRIORITY_ID_GAMEFPS:
-        if (gameFpsLive()) { gameFpsInit(); return; }
+        if (gameFpsLive()) { gameFpsInit(); return true; }
         break;
       case PRIORITY_ID_VOLUME:
-        if (volumeLive()) { volumeInit(); return; }
+        if (volumeLive()) { volumeInit(); return true; }
         break;
       case PRIORITY_ID_NFSU2:
-        if (nfsu2Live()) { nfsu2Init(); return; }
+        if (nfsu2Live()) { nfsu2Init(); return true; }
         break;
       case PRIORITY_ID_NFSMW:
-        if (nfsmwLive()) { nfsmwInit(); return; }
+        if (nfsmwLive()) { nfsmwInit(); return true; }
         break;
       case PRIORITY_ID_NFSC:
-        if (nfscLive()) { nfscInit(); return; }
+        if (nfscLive()) { nfscInit(); return true; }
         break;
       case PRIORITY_ID_LOW_BATTERY:
         if (lowBatteryAllowed() &&
-            (int32_t)(batteryAlertUntilMs - millis()) > 0) { batteryDraw(true); return; }
+            (int32_t)(batteryAlertUntilMs - millis()) > 0) { batteryDraw(true); return true; }
         break;
       case PRIORITY_ID_NOWPLAYING:
-        if (npPriorityLive()) { npInit(); return; }
+        if (npPriorityLive()) { npInit(); return true; }
         break;
       case PRIORITY_ID_STOPWATCH:
-        if (swRunning) { swInit(); return; }
+        if (swRunning) { swInit(); return true; }
         break;
       case PRIORITY_ID_TIMER:
-        if (timerRunning || timerFinished) { timerInit(); return; }
+        if (timerRunning || timerFinished) { timerInit(); return true; }
         break;
       case PRIORITY_ID_ALARM:
-        if (alarmRinging) { alarmInit(); return; }
+        if (alarmRinging) { alarmInit(); return true; }
         break;
     }
-  }
+  return false;
+}
+
+static void initVisibleDisplay() {
+  if (ipShowActive) { ipInit(); return; }
+  const uint8_t* order = effectivePriorityOrder();
+  for (int pi = 0; pi < NUM_PRIORITY_IDS; pi++)
+    if (initPriorityDisplay(order[pi])) return;
   drawCircuitTileFrame();
 }
 
@@ -10226,6 +10439,8 @@ static void initVisibleDisplay() {
 static char     gPreviewKey[24];
 static volatile uint32_t gPreviewAsked = 0;
 static volatile uint32_t gPreviewDone  = 0;
+static volatile uint32_t gPreviewReadyAt = 0;
+static bool gPreviewServed = true; // Owned by the HTTP task.
 static bool     gPreviewKnown  = false;
 static bool     gPreviewLive   = false;
 static bool     gPreviewSample = false;
@@ -10346,9 +10561,18 @@ static bool previewDraw(const char* key) {
     }
     npInit();
     if (none) memcpy(nowPlayingBuf, keep, sizeof(keep));
-    previewScroll(npColBuf, npColCount, previewTextX(hideIconNowPlaying, scrollTypeNowPlaying, NP_ICON_COLS, NP_SEP_COLS),
-                  (hideIconNowPlaying || scrollIconInBuffer(scrollTypeNowPlaying)) ? 32 : NP_TEXT_COLS,
-                  scrollTypeNowPlaying, SPD_NOWPLAYING);
+    uint8_t previewScrollType=npSpectrumActive()?(scrollTypeNowPlaying&1):scrollTypeNowPlaying;
+    if(npSpectrumActive()&&none&&!hideIconNowPlaying){
+      // Sample levels belong only to the settings preview, never to live audio.
+      mx.update(MD_MAX72XX::OFF);
+      for(int x=0;x<8;x++){int h=1+(x*3+millis()/180)%8;uint8_t column=0;
+        for(int y=0;y<8;y++){bool lit=npSpectrumPixel(npVisualizerStyle,h,y);if(lit)column|=1<<y;}
+        mx.setColumn(31-x,column);
+      }mxCommit();
+    }
+    previewScroll(npColBuf, npColCount, previewTextX(hideIconNowPlaying, previewScrollType, NP_ICON_COLS, NP_SEP_COLS),
+                  (hideIconNowPlaying || (!npSpectrumActive() && scrollIconInBuffer(scrollTypeNowPlaying))) ? 32 : NP_TEXT_COLS,
+                  previewScrollType, SPD_NOWPLAYING);
     return true;
   }
   switch (item) {
@@ -10456,6 +10680,33 @@ static bool previewDraw(const char* key) {
   }
   if (numeric) return false;
 
+  if (strcmp(key, "notif") == 0) {
+    // The sample is short; a bounded buffer keeps the display task's stack small.
+    uint8_t cols[192] = {}; int count = 0;
+    const uint8_t* icon = resolveTileIcon(iconSelNotif, notifIcon);
+    bool full = hideIconNotif || scrollIconInBuffer(scrollTypeNotif);
+    if (!hideIconNotif && scrollIconInBuffer(scrollTypeNotif))
+      scrollBufPrependIcon(cols, count, sizeof(cols), icon, NP_ICON_COLS);
+    const char* text = "New notification";
+    for (int i = 0; text[i] && count < (int)sizeof(cols) - 12; ++i)
+      appendGlyphAuto(cols, count, sizeof(cols), text[i], fontTypeNotif);
+    if (count > 0) --count;
+    mx.update(MD_MAX72XX::OFF);
+    if (!hideIconNotif && !scrollIconInBuffer(scrollTypeNotif)) {
+      for (int col = 0; col < NP_ICON_COLS; ++col) {
+        uint8_t bits = 0;
+        for (int row = 0; row < 8; ++row) if (icon[row] & (0x80 >> col)) bits |= 1u << row;
+        mx.setColumn(31 - col, bits);
+      }
+    }
+    int x = full ? 0 : NP_ICON_COLS + NP_SEP_COLS;
+    int width = full ? 32 : NP_TEXT_COLS;
+    for (int col = 0; col < width; ++col) mx.setColumn(31 - x - col, col < count ? cols[col] : 0);
+    mxCommit();
+    previewScroll(cols, count, x, width, scrollTypeNotif, SPD_NOTIF);
+    gPreviewSample = true;
+    return true;
+  }
   if (strcmp(key, "lowbattery") == 0) {
     batteryDraw(true);
     return true;
@@ -10650,6 +10901,8 @@ static void serviceTilePreview() {
   uint32_t asked = gPreviewAsked;
   if (asked == gPreviewDone) return;
   renderTilePreview();
+  gPreviewReadyAt = millis();
+  __sync_synchronize(); // Publish the completed frame before the completion flag.
   gPreviewDone = asked;
 }
 
@@ -10668,25 +10921,42 @@ void handleTilePreview() {
     server.send(400, "text/plain", "Lipseste t");
     return;
   }
-  strncpy(gPreviewKey, t.c_str(), sizeof(gPreviewKey) - 1);
-  gPreviewKey[sizeof(gPreviewKey) - 1] = '\0';
-  __sync_synchronize();
-  uint32_t ask = gPreviewAsked + 1;
-  gPreviewAsked = ask;
-  if (!displayTaskHandle) {
-    // No display task: this is the loop that draws.
-    renderTilePreview();
-    gPreviewDone = ask;
+  // Never wait for the display task in the HTTP handler. A single immutable
+  // request stays in the mailbox until the display publishes its result.
+  if (gPreviewAsked != gPreviewDone) {
+    server.send(503, "text/plain", "PENDING");
+    return;
   }
-  unsigned long start = millis();
-  while (gPreviewDone != ask) {
-    // A transition can hold the display task for half a second.
-    if (millis() - start > 1500UL) {
-      server.send(503, "text/plain", "Ocupat");
+  __sync_synchronize();
+  // Give the original requester time to collect its completed frame before a
+  // different client can replace it; abandoned requests expire automatically.
+  if (!gPreviewServed && t != gPreviewKey && (uint32_t)(millis() - gPreviewReadyAt) < 750) {
+    server.send(503, "text/plain", "PENDING");
+    return;
+  }
+  // A web page and Connect may ask for the same tile together. Share the
+  // freshly rendered frame briefly instead of making the display task draw it
+  // twice; regular live polling still requests a new frame afterwards.
+  const bool cachedFresh = gPreviewServed && t == gPreviewKey &&
+    (uint32_t)(millis() - gPreviewReadyAt) < 200;
+  if (!cachedFresh && (gPreviewServed || t != gPreviewKey)) {
+    strncpy(gPreviewKey, t.c_str(), sizeof(gPreviewKey) - 1);
+    gPreviewKey[sizeof(gPreviewKey) - 1] = '\0';
+    gPreviewServed = false;
+    __sync_synchronize();
+    uint32_t ask = gPreviewAsked + 1;
+    gPreviewAsked = ask;
+    if (!displayTaskHandle) {
+      renderTilePreview();
+      gPreviewReadyAt = millis();
+      __sync_synchronize();
+      gPreviewDone = ask;
+    } else {
+      server.send(503, "text/plain", "PENDING");
       return;
     }
-    vTaskDelay(pdMS_TO_TICKS(4));
   }
+  gPreviewServed = true;
   if (!gPreviewKnown) {
     server.send(404, "text/plain", "Tile necunoscut");
     return;
@@ -10740,9 +11010,8 @@ static void processPendingDisplayOps() {
     resumeAfterNotif();
   }
   if ((ops & DISPLAY_OP_STOP_ETS2) && !notifActive) {
-    beginP2CCapture();
-    initVisibleDisplay();
-    finishP2CTransition();
+    // Let the priority scheduler select any still-active priority first.
+    resumeCircuitTileFromPriority();
   }
   if ((ops & DISPLAY_OP_START_ETS2) && !higherPriorityTileActive(PRIORITY_ID_ETS2)) {
     beginC2PCapture();
@@ -10782,11 +11051,10 @@ void enterSlot(bool playTransition) {
   }
 }
 
-// redisplays the current Circuit Tiles tile after a Priority Tile
+// A finished activity must not draw a circuit frame before lower priorities
+// have been considered. The scheduler completes the handoff once per pass.
 void resumeCircuitTileFromPriority() {
-  beginP2CCapture();
-  drawCircuitTileFrame();
-  finishP2CTransition();
+  priorityResumePending = true;
 }
 
 void advanceSlot() {
@@ -10858,6 +11126,7 @@ void repairItemIds() {
 // from the keys of their own they had before.
 static uint8_t* gCfgPack = nullptr;
 static size_t   gCfgPackCount = 0;
+static bool gCfgPackRecovered = false, gCfgPackDamaged = false;
 
 static uint8_t cfgU8(const char* key, uint8_t def) {
   uint8_t v;
@@ -10866,7 +11135,8 @@ static uint8_t cfgU8(const char* key, uint8_t def) {
 
 static bool cfgBool(const char* key, bool def) {
   uint8_t v;
-  return cfgPackFind(gCfgPack, gCfgPackCount, key, v) ? v != 0 : prefs.getBool(key, def);
+  if (!cfgPackFind(gCfgPack, gCfgPackCount, key, v)) v = prefs.getUChar(key, def ? 1 : 0);
+  return v <= 1 ? v != 0 : def;
 }
 
 static bool cfgIsKey(const char* key) {
@@ -10874,14 +11144,33 @@ static bool cfgIsKey(const char* key) {
   return cfgPackFind(gCfgPack, gCfgPackCount, key, v) || prefs.isKey(key);
 }
 
-void loadSettings() {
-  prefs.begin("settings", true);
-  // The one-byte settings' pack (see SettingsWriter), for cfgU8() and the rest.
-  size_t packLen = prefs.isKey(CFG_PACK_KEY) ? prefs.getBytesLength(CFG_PACK_KEY) : 0;
-  if (packLen && packLen % CFG_PACK_REC == 0 && packLen <= CFG_PACK_MAX * CFG_PACK_REC) {
-    gCfgPack = (uint8_t*)malloc(packLen);
-    if (gCfgPack && prefs.getBytes(CFG_PACK_KEY, gCfgPack, packLen) == packLen) gCfgPackCount = packLen / CFG_PACK_REC;
+static void loadCfgPack() {
+  bool hadPack = prefs.isKey(CFG_PACK_KEY);
+  size_t packLen = hadPack ? prefs.getBytesLength(CFG_PACK_KEY) : 0;
+  auto readPack = [&](const char* key, size_t len) -> bool {
+    if (!len || len % CFG_PACK_REC || len > CFG_PACK_MAX * CFG_PACK_REC) return false;
+    uint8_t* candidate = (uint8_t*)malloc(len);
+    if (!candidate) return false;
+    if (prefs.getBytes(key, candidate, len) != len || !cfgPackValid(candidate, len)) { free(candidate); return false; }
+    gCfgPack = candidate; gCfgPackCount = len / CFG_PACK_REC; return true;
+  };
+  bool hadBackup = prefs.isKey(CFG_PREV_KEY);
+  if ((hadPack && !readPack(CFG_PACK_KEY, packLen)) || (!hadPack && hadBackup)) {
+    size_t backupLen = hadBackup ? prefs.getBytesLength(CFG_PREV_KEY) : 0;
+    if (readPack(CFG_PREV_KEY, backupLen)) {
+      gCfgPackRecovered = true;
+      Serial.println("[settings] recovered a previous validated settings pack");
+    } else {
+      gCfgPackDamaged = true;
+      Serial.println("[settings] invalid settings pack; invalid values will not be loaded");
+    }
   }
+}
+
+void loadSettings() {
+  prefs.begin("settings", true, settingsPartitionFor("settings"));
+  // The one-byte settings' pack (see SettingsWriter), for cfgU8() and the rest.
+  loadCfgPack();
   buzzerOn      = cfgBool("buzzer", true);
   buzzerVolume  = cfgU8("buzzerVol", 80);
   // A clock from before the categories starts all four at its one volume.
@@ -10891,6 +11180,10 @@ void loadSettings() {
   buzzVolTouch  = cfgU8("bzVolTouch", buzzerVolume);
   prefs.getString("buzzerPreset", buzzerPreset, sizeof(buzzerPreset));
   if (strlen(buzzerPreset) == 0) strcpy(buzzerPreset, "calm");
+  // Old backups and factory profiles do not contain this optional event.
+  strcpy(eventSoundStartup, "none");
+  prefs.getString("evSndStartup", eventSoundStartup, sizeof(eventSoundStartup));
+  if (!eventSoundStartup[0]) strcpy(eventSoundStartup, "none");
   prefs.getString("evSndTile",  eventSoundTile,  sizeof(eventSoundTile));
   if (strlen(eventSoundTile) == 0) strcpy(eventSoundTile, "calm");
   prefs.getString("evSndWifi",  eventSoundWifi,  sizeof(eventSoundWifi));
@@ -10908,6 +11201,7 @@ void loadSettings() {
   touchTapAction       = cfgU8("touchTap", 8);
   touchDoubleTapAction = cfgU8("touchDbl", 0);
   npDisplayMode = cfgU8("npmode", 0);
+  npVisualizerSensitivity=min((uint8_t)100,cfgU8("npSens",50));npVisualizer=cfgBool("npViz",false);npVisualizerStyle=min((uint8_t)4,cfgU8("npVizStyle",0));
   ssAnimSelected = cfgU8("ssAnim", SS_ANIM_RANDOM);
   if (!ssAnimValid(ssAnimSelected)) ssAnimSelected = SS_ANIM_RANDOM;
   tempUnit      = cfgU8("tempunit", 0);
@@ -10936,12 +11230,25 @@ void loadSettings() {
   prefs.getString("uiColors", webUiColors, sizeof(webUiColors));
   prefs.getString("uiLang", webUiLang, sizeof(webUiLang));
   if (strcmp(webUiLang, "en") != 0 && strcmp(webUiLang, "ro") != 0) strcpy(webUiLang, "en");
+  wifiAutoRetry = cfgBool("wifiAutoRetry", true);
+  wifiRetrySec = prefs.getUShort("wifiRetrySec", 30);
+  if (wifiRetrySec < 30 || wifiRetrySec > 300) wifiRetrySec = 30;
   defaultStartMode = cfgU8("startMode", START_MODE_WIFI);
   if (defaultStartMode > START_MODE_AP) defaultStartMode = START_MODE_WIFI;
   dateFormat    = cfgU8("dateformat", 2);
   dateLang      = cfgU8("datelang", 0);
   prefs.getString("dateCustFmt", customDateFmt, sizeof(customDateFmt));
   notifEnabled  = cfgBool("notifEn", true);
+  notifCategoryMask = cfgU8("ntCatMask", 15) & 15;
+  notifGroupSources = cfgBool("ntGroup", false);
+  for (int i = 0; i < 4; ++i) {
+    char key[16]; snprintf(key, sizeof(key), "ntIcon%d", i);
+    notifCategoryIcon[i] = cfgU8(key, 0);
+    if (notifCategoryIcon[i] > ICON_CATALOG_COUNT) notifCategoryIcon[i] = 0;
+    snprintf(key, sizeof(key), "ntSound%d", i);
+    notifCategorySound[i][0] = '\0';
+    prefs.getString(key, notifCategorySound[i], sizeof(notifCategorySound[i]));
+  }
   webAccessEnabled = cfgBool("webEn", true);
   webAlertAccess   = cfgBool("webAlAcc", true);
   webAlertLocked   = cfgBool("webAlLock", true);
@@ -10958,6 +11265,8 @@ void loadSettings() {
   qbitEnabled = cfgBool("qbitEn", false);
   bambuEnabled = cfgBool("bambuEn", false);
   volumeAdaptiveIcon = cfgBool("volAdaptive", true);
+  volumeDurationSec = cfgU8("volDuration", 3);
+  if (volumeDurationSec < 1 || volumeDurationSec > 10) volumeDurationSec = 3;
   gameFpsEnabled = cfgBool("gfpsEn", false);
   volumeEnabled = cfgBool("volEn", false);
   nfsu2Enabled = cfgBool("nfsu2En", false);
@@ -10995,6 +11304,7 @@ void loadSettings() {
   if (vmSensitivity < 10 || vmSensitivity > 100) vmSensitivity = 60;
   rebuildPriorityOrderFromEts2Order();
   nowPlayingIsPriority = cfgBool("npIsPrio", false);
+  priorityRecentMode = cfgBool("prioRecent", false);
   {
     // An order saved by an older build is shorter: it predates the newest
     // tiles. completePriorityOrder() keeps the user's ranking and slots the
@@ -11009,7 +11319,7 @@ void loadSettings() {
         if (i < (int)got && savedOrder[i] != completed[i]) changed = true;
         priorityOrder[i] = completed[i];
       }
-      if (changed) saveSettingsDeferred();
+      if (changed && !gCfgPackDamaged) saveSettingsDeferred();
     }
   }
   if (!nowPlayingIsPriority) npPriorityWasActive = false;
@@ -11053,14 +11363,18 @@ void loadSettings() {
     iconSelNpVideo = cfgU8("iconSelNpV", legacyIconSelNp);
   }
   iconSelNpPaused   = cfgU8("iconSelNpP",  0);
+  iconSelNpSpotify  = cfgU8("iconSelNpSp", 0);
+  if (iconSelNpSpotify > ICON_CATALOG_COUNT) iconSelNpSpotify = 0;
+  npSourceMode = cfgU8("npSource", 0);
+  if (npSourceMode > 2) npSourceMode = 0;
   iconSelPressure   = cfgU8("iconSelPress", 0);
   iconSelCurrency   = cfgU8("iconSelCurr",  0);
   iconSelIp         = cfgU8("iconSelIp",    0);
   iconSelVoicemeeter= cfgU8("iconSelVm",    0);
-  iconSelBrowserDownloads = cfgU8("iconSelBrowser", 26);
+  iconSelBrowserDownloads = cfgU8("iconSelBrowser", 0);
   iconSelQbit       = cfgU8("iconSelQbit",  0);
   iconSelBambu      = cfgU8("iconSelBambu", 0);
-  iconSelObs        = cfgU8("iconSelObs",   27);
+  iconSelObs        = cfgU8("iconSelObs",   0);
   iconSelBattery    = cfgU8("iconSelBattery", 0);
   // Until it had its own, the alert showed the battery tile's icon.
   iconSelLowBattery = cfgU8("iconSelLowBat", iconSelBattery);
@@ -11256,8 +11570,10 @@ void loadSettings() {
     String base = "it" + String(i);
     items[i].id          = cfgU8((base + "id").c_str(),  items[i].id);
     items[i].enabled     = cfgBool((base + "en").c_str(),  items[i].enabled);
-    items[i].durationSec = prefs.getUShort((base + "dur").c_str(), items[i].durationSec);
-    items[i].order       = cfgU8((base + "ord").c_str(),  items[i].order);
+    uint16_t duration = prefs.getUShort((base + "dur").c_str(), items[i].durationSec);
+    if (duration >= 1 && duration <= 3600) items[i].durationSec = duration;
+    uint8_t order = cfgU8((base + "ord").c_str(), items[i].order);
+    if (order < NUM_ITEMS) items[i].order = order;
   }
 
   repairItemIds();
@@ -11333,7 +11649,9 @@ void loadSettings() {
     gameFpsEnabled = false;
     prioInitSave = true;
   }
-  if (!cfgBool("volPrioInit", false)) {
+  // Existing volume settings prove this is not the first installation.
+  // Preserve saved membership/enabled state if an older save lacks the marker.
+  if (!cfgBool("volPrioInit", false) && !cfgIsKey("volEn")) {
     prioHiddenMask |= (1u << PRIORITY_ID_VOLUME);
     volumeEnabled = false;
     prioInitSave = true;
@@ -11360,15 +11678,16 @@ void loadSettings() {
     tileHiddenMask |= (1u << ITEM_COUNTDOWN);
     prioInitSave = true;
   }
-  if (prioInitSave) saveSettingsDeferred();
+  if ((prioInitSave && !gCfgPackDamaged) || gCfgPackRecovered) saveSettingsDeferred();
   applyTileHiddenMask();
-  curBrightness = cfgU8("bright",  BRIGHTNESS);
+  { uint8_t level = cfgU8("bright", BRIGHTNESS); curBrightness = level <= 16 ? level : BRIGHTNESS; }
   dimAutoOn     = cfgBool("dimAuto",  false);
   dimFromH      = cfgU8("dimFH",   22);
   dimFromM      = cfgU8("dimFM",   0);
   dimToH        = cfgU8("dimTH",   7);
   dimToM        = cfgU8("dimTM",   0);
   dimLevel      = cfgU8("dimLvl",  1);
+  weatherCity[0] = weatherApiKey[0] = '\0';
   prefs.getString("wxCity",   weatherCity,   sizeof(weatherCity));
   prefs.getString("wxApiKey", weatherApiKey, sizeof(weatherApiKey));
   // A key mangled by the old masked-field bug is not a key. Drop it, so the
@@ -11382,6 +11701,7 @@ void loadSettings() {
   weatherLon = prefs.getFloat("wxLon", weatherLon);
   {
     // Social tiles: three slots stored under indexed keys.
+    social[SOC_YT].handle[0] = social[SOC_YT].apiKey[0] = '\0';
     prefs.getString("socH0", social[SOC_YT].handle, sizeof(social[SOC_YT].handle));
     prefs.getString("socK0", social[SOC_YT].apiKey, sizeof(social[SOC_YT].apiKey));
     social[SOC_YT].showName = cfgBool("socN0", false);
@@ -11394,7 +11714,9 @@ void loadSettings() {
   prefs.getString("currQuote", currencyQuote, sizeof(currencyQuote));
   if (strlen(currencyQuote) == 0) strcpy(currencyQuote, "RON");
   currencyCompareEnabled = cfgBool("currCompare", false);
+  mementoBuf[0] = '\0';
   prefs.getString("memoText", mementoBuf, sizeof(mementoBuf));
+  memset(canvasBitmap, 0, sizeof(canvasBitmap));
   prefs.getBytes("canvasBmp", canvasBitmap, CANVAS_COLS);
   cdFullUnit = cfgBool("cdFull", false);
   cdLang = cfgIsKey("cdLang") ? (cfgU8("cdLang", 0) ? 1 : 0) : (strcmp(webUiLang, "en") == 0 ? 1 : 0);
@@ -11422,6 +11744,8 @@ void loadSettings() {
 // that actually changed, with one commit. Also used by event sound settings.
 static bool          settingsDirty   = false;
 static unsigned long settingsDirtyMs = 0;
+static esp_err_t settingsLastError = ESP_OK;
+static char settingsLastErrorKey[32] = "";
 #define SETTINGS_FLUSH_MS 800UL
 
 // Set once a backup starts being written back: the settings still in RAM are
@@ -11451,324 +11775,27 @@ static void settingsFlushTick() {
   saveSettingsFlush();
 }
 
+#include "settings_collector.h"
+
 void saveSettings() {
   if (settingsFrozen) return;
   SettingsWriter writer;
   if (!writer.begin()) {
+    settingsLastError = writer.errorCode();
+    strncpy(settingsLastErrorKey, writer.errorKey(), sizeof(settingsLastErrorKey)-1);
+    settingsLastErrorKey[sizeof(settingsLastErrorKey)-1] = '\0';
     saveSettingsDeferred();
     return;
   }
-  writer.putBool("buzzer", buzzerOn);
-  writer.putUChar("buzzerVol", buzzerVolume);
-  writer.putUChar("bzVolNotif", buzzVolNotif);
-  writer.putUChar("bzVolAuto",  buzzVolAuto);
-  writer.putUChar("bzVolAlarm", buzzVolAlarm);
-  writer.putUChar("bzVolTouch", buzzVolTouch);
-  writer.putString("buzzerPreset", buzzerPreset);
-  writer.putUChar("npmode", npDisplayMode);
-  writer.putUChar("ssAnim", ssAnimSelected);
-  writer.putUChar("tempunit", tempUnit);
-  writer.putUChar("abMode", abMode);
-  writer.putUChar("hourformat", hourFormat);
-  writer.putBool("hourLeadZero", hourLeadingZero);
-  writer.putUChar("hwFmt", hwFormat);
-  writer.putUChar("hwSkin", hwSkin);
-  writer.putUChar("hwContent", hwContent);
-  writer.putBool("hwLeadZero", hwLeadZero);
-  writer.putUChar("hwBarMode", hwBarMode);
-  writer.putUChar("hwBarPos", hwBarPos);
-  writer.putBool("hwSwap", hwSwap);
-  writer.putBool("netTimeSync", netTimeSync);
-  writer.putBool("showGrayed", showGrayedContent);
-  writer.putBool("autoSleep", autoSleepOn);
-  writer.putUInt("autoSleepSec", autoSleepSec);
-  writer.putBool("liveHl", liveTileHighlight);
-  writer.putBool("uiDark", webUiDark);
-  writer.putUChar("uiShape", webUiShape);
-  writer.putUChar("uiPal", webUiPalette);
-  writer.putString("uiColors", webUiColors);
-  writer.putString("accentColor", accentColor);
-  writer.putString("uiLang", webUiLang);
-  writer.putUChar("startMode", defaultStartMode);
-  writer.putUChar("dateformat", dateFormat);
-  writer.putUChar("datelang", dateLang);
-  writer.putString("dateCustFmt", customDateFmt);
-  writer.putUChar("touchTap", touchTapAction);
-  writer.putUChar("touchDbl", touchDoubleTapAction);
-  writer.putBool("notifEn", notifEnabled);
-  writer.putBool("webEn", webAccessEnabled);
-  writer.putBool("webAlAcc", webAlertAccess);
-  writer.putBool("webAlLock", webAlertLocked);
-  writer.putBool("webAlLogin", webAlertLogin);
-  writer.putBool("webAlNet", webAlertNet);
-  writer.putBool("ets2En", ets2Enabled);
-  writer.putBool("ets2Ord", ets2OrderFirst);
-  writer.putBool("vmEn", voicemeeterEnabled);
-  writer.putBool("browserDlEn", browserDownloadsEnabled);
-  writer.putBool("obsEn", obsEnabled);
-  writer.putBool("obsShowEl", obsShowElapsed);
-  writer.putBool("beamngEn", beamngEnabled);
-  writer.putBool("assettoEn", assettoEnabled);
-  writer.putBool("qbitEn", qbitEnabled);
-  writer.putBool("bambuEn", bambuEnabled);
-  writer.putBool("volAdaptive", volumeAdaptiveIcon);
-  writer.putBool("gfpsEn", gameFpsEnabled);
-  writer.putBool("volEn", volumeEnabled);
-  writer.putBool("nfsu2En", nfsu2Enabled);
-  writer.putBool("nfsmwEn", nfsmwEnabled);
-  writer.putBool("nfscEn", nfscEnabled);
-  writer.putBool("lowBatEn", lowBatteryEnabled);
-  writer.putBool("ets2Mph", ets2SpeedMph);
-  writer.putBool("beamngMph", beamngSpeedMph);
-  writer.putBool("assettoMph", assettoSpeedMph);
-  writer.putBool("nfsu2Mph", nfsu2SpeedMph);
-  writer.putBool("nfsmwMph", nfsmwSpeedMph);
-  writer.putBool("nfscMph", nfscSpeedMph);
-  writer.putUChar("ets2Gauge", ets2Gauge);
-  writer.putUChar("beamngGauge", beamngGauge);
-  writer.putUChar("assettoGauge", assettoGauge);
-  writer.putUChar("nfsu2Gauge", nfsu2Gauge);
-  writer.putUChar("nfsmwGauge", nfsmwGauge);
-  writer.putUChar("nfscGauge", nfscGauge);
-  writer.putUShort("ets2GaugeFull", ets2GaugeFull);
-  writer.putUShort("beamngGaugeFull", beamngGaugeFull);
-  writer.putUShort("assettoGFull", assettoGaugeFull);
-  writer.putUShort("nfsu2GFull", nfsu2GaugeFull);
-  writer.putUShort("nfsmwGFull", nfsmwGaugeFull);
-  writer.putUShort("nfscGFull", nfscGaugeFull);
-  writer.putUChar("vmMode", vmMode);
-  writer.putUChar("vmSens", vmSensitivity);
-  writer.putBool("npIsPrio", nowPlayingIsPriority);
-  writer.putBytes("prioOrder", priorityOrder, NUM_PRIORITY_IDS);
-  writer.putBool("hideIcons", hideTileIcons);
-  writer.putBool("hideIconDate",  hideIconDate);
-  writer.putBool("hideIconTemp",  hideIconTemp);
-  writer.putBool("hideIconRem",   hideIconReminder);
-  writer.putBool("hideIconWx",    hideIconWeather);
-  writer.putBool("hideIconNotif", hideIconNotif);
-  writer.putBool("hideIconNp",    hideIconNowPlaying);
-  writer.putBool("npAdaptIcon",   npAdaptiveIcon);
-  writer.putBool("hideIconPress", hideIconPressure);
-  writer.putBool("hideIconCurr",  hideIconCurrency);
-  writer.putBool("hideIconYt",    hideIconYoutube);
-  writer.putBool("hideIconWeb",   hideIconWebAccess);
-  writer.putBool("hideIconIp",    hideIconIp);
-  writer.putBool("hideIconVm",    hideIconVoicemeeter);
-  writer.putBool("hideIconBrowser", hideIconBrowserDownloads);
-  writer.putBool("hideIconQbit",  hideIconQbit);
-  writer.putBool("hideIconBambu", hideIconBambu);
-  writer.putBool("hideIconObs",   hideIconObs);
-  writer.putBool("hideIconAb",    hideIconAfterburner);
-  writer.putBool("hideIconCd",    hideIconCountdown);
-  writer.putBool("hideIconGFps",  hideIconGameFps);
-  writer.putBool("hideIconVol",  hideIconVolume);
-  writer.putUChar("bdBarStyle",   barStyleBrowserDownloads);
-  writer.putUChar("qbitBarStyle", barStyleQbit);
-  writer.putUChar("bambuBarStyle", barStyleBambu);
-  writer.putUChar("iconSelDate",  iconSelDate);
-  writer.putUChar("iconSelTemp",  iconSelTemp);
-  writer.putUChar("iconSelRem",   iconSelReminder);
-  writer.putUChar("iconSelNotif", iconSelNotif);
-  writer.putUChar("iconSelNpM",   iconSelNpMusic);
-  writer.putUChar("iconSelNpV",   iconSelNpVideo);
-  writer.putUChar("iconSelNpP",   iconSelNpPaused);
-  writer.putUChar("iconSelPress", iconSelPressure);
-  writer.putUChar("iconSelCurr",  iconSelCurrency);
-  writer.putUChar("iconSelIp",    iconSelIp);
-  writer.putUChar("iconSelVm",    iconSelVoicemeeter);
-  writer.putUChar("iconSelBrowser", iconSelBrowserDownloads);
-  writer.putUChar("iconSelQbit",  iconSelQbit);
-  writer.putUChar("iconSelBambu", iconSelBambu);
-  writer.putUChar("iconSelObs",   iconSelObs);
-  writer.putUChar("iconSelBattery", iconSelBattery);
-  writer.putUChar("iconSelLowBat", iconSelLowBattery);
-  writer.putUChar("iconSelAb",    iconSelAfterburner);
-  writer.putUChar("iconSelCd",    iconSelCountdown);
-  writer.putUChar("iconSelGFps",  iconSelGameFps);
-  writer.putUChar("iconSelVol",  iconSelVolume);
-  writer.putBool("batTilesInit", true);
-  writer.putUChar("iconWxSunny",  iconWxSunny);
-  writer.putUChar("iconWxCloud",  iconWxCloud);
-  writer.putUChar("iconWxRain",   iconWxRain);
-  writer.putUChar("iconWxStorm",  iconWxStorm);
-  writer.putUChar("iconWxSnow",   iconWxSnow);
-  writer.putUChar("iconWxWind",   iconWxWind);
-  writer.putUChar("iconWxNight",  iconWxNight);
-  writer.putUChar("scrollType", scrollType);
-  writer.putUChar("scrollTypeDate",  scrollTypeDate);
-  writer.putUChar("scrollTypeTemp",  scrollTypeTemp);
-  writer.putUChar("scrollTypeRem",   scrollTypeReminder);
-  writer.putUChar("scrollTypeWx",    scrollTypeWeather);
-  writer.putUChar("scrollTypeNotif", scrollTypeNotif);
-  writer.putUChar("scrollTypeNp",    scrollTypeNowPlaying);
-  writer.putUChar("scrollTypePress", scrollTypePressure);
-  writer.putUChar("scrollTypeCurr",  scrollTypeCurrency);
-  writer.putUChar("scrollTypeYt",    scrollTypeYoutube);
-  writer.putUChar("scrollTypeWeb",   scrollTypeWebAccess);
-  writer.putUChar("scrollTypeSw",    scrollTypeStopwatch);
-  writer.putUChar("scrollTypeTmr",   scrollTypeTimer);
-  writer.putUChar("scrollTypeIp",    scrollTypeIp);
-  writer.putUChar("scrollTypeObs",   scrollTypeObs);
-  writer.putUChar("scrollTypeAb",    scrollTypeAfterburner);
-  writer.putUChar("scrollTypeCd",    scrollTypeCountdown);
-  writer.putUChar("scrollTypeGFps",  scrollTypeGameFps);
-  writer.putUChar("scrollTypeVol",  scrollTypeVolume);
-  writer.putUChar("scrollSpeed", scrollSpeed);
-  for (int i = 0; i < SCROLL_SPEED_COUNT; i++)
-    writer.putUChar((String("spd") + SPD_KEYS[i]).c_str(), scrollSpeedTile[i]);
-
-  writer.putUChar("fontType",     fontType);
-  writer.putUChar("fontTypeDate",  fontTypeDate);
-  writer.putUChar("fontTypeTemp",  fontTypeTemp);
-  writer.putUChar("fontTypeRem",   fontTypeReminder);
-  writer.putUChar("fontTypeWx",    fontTypeWeather);
-  writer.putUChar("fontTypeNotif", fontTypeNotif);
-  writer.putUChar("fontTypeNp",    fontTypeNowPlaying);
-  writer.putUChar("fontTypePress", fontTypePressure);
-  writer.putUChar("fontTypeCurr",  fontTypeCurrency);
-  writer.putUChar("fontTypeYt",    fontTypeYoutube);
-  writer.putUChar("fontTypeWeb",   fontTypeWebAccess);
-  writer.putUChar("fontTypeSw",    fontTypeStopwatch);
-  writer.putUChar("fontTypeTmr",   fontTypeTimer);
-  writer.putUChar("fontTypeIp",    fontTypeIp);
-  writer.putUChar("fontTypeObs",   fontTypeObs);
-  writer.putUChar("fontTypeEts2",   fontTypeEts2);
-  writer.putUChar("fontTypeBeamng", fontTypeBeamng);
-  writer.putUChar("fontTypeAssetto", fontTypeAssetto);
-  writer.putUChar("fontTypeNfsu2",  fontTypeNfsu2);
-  writer.putUChar("fontTypeNfsmw",  fontTypeNfsmw);
-  writer.putUChar("fontTypeNfsc",   fontTypeNfsc);
-  writer.putUChar("fontTypeAlarm",  fontTypeAlarm);
-  writer.putUChar("fontTypeBat",    fontTypeBattery);
-  writer.putUChar("fontTypeLowBat", fontTypeLowBattery);
-  writer.putUChar("fontTypeAb",     fontTypeAfterburner);
-  writer.putUChar("fontTypeCd",     fontTypeCountdown);
-  writer.putUChar("fontTypeGFps",   fontTypeGameFps);
-  writer.putUChar("fontTypeVol",   fontTypeVolume);
-  writer.putUChar("trGlobal", tileTransGlobal);
-  writer.putUChar("trHour",   tileTransHour);
-  writer.putUChar("trDate",   tileTransDate);
-  writer.putUChar("trTemp",   tileTransTemp);
-  writer.putUChar("trNp",     tileTransNp);
-  writer.putUChar("trWx",     tileTransWx);
-  writer.putUChar("trRem",    tileTransRem);
-  writer.putUChar("trCanvas", tileTransCanvas);
-  writer.putUChar("trPress",  tileTransPress);
-  writer.putUChar("trSs",     tileTransSs);
-  writer.putUChar("trCurr",   tileTransCurr);
-  writer.putUChar("trYt",     tileTransYt);
-  writer.putUChar("trHw",     tileTransHw);
-  writer.putUChar("trWeb",    tileTransWeb);
-  writer.putUChar("trNotif",  tileTransNotif);
-  writer.putUChar("trEts2",   tileTransEts2);
-  writer.putUChar("trVm",     tileTransVm);
-  writer.putUChar("trBrowser", tileTransBrowserDownloads);
-  writer.putUChar("trObs",    tileTransObs);
-  writer.putUChar("trBeamng", tileTransBeamng);
-  writer.putUChar("trAssetto", tileTransAssetto);
-  writer.putUChar("trNfsu2", tileTransNfsu2);
-  writer.putUChar("trNfsmw", tileTransNfsmw);
-  writer.putUChar("trNfsc", tileTransNfsc);
-  writer.putUChar("trQbit", tileTransQbit);
-  writer.putUChar("trBambu", tileTransBambu);
-  writer.putUChar("trAb", tileTransAfterburner);
-  writer.putUChar("trCd", tileTransCountdown);
-  writer.putUChar("trGFps", tileTransGameFps);
-  writer.putUChar("trVol", tileTransVolume);
-  writer.putUChar("trSw",     tileTransSw);
-  writer.putUChar("trTmr",    tileTransTmr);
-  writer.putUChar("trAlarm",  tileTransAlarm);
-  writer.putUChar("trIp",     tileTransIp);
-  writer.putUChar("trC2P",    tileTransC2P);
-  writer.putUChar("trP2C",    tileTransP2C);
-  writer.putUChar("trSpeed",  tileTransSpeed);
-  writer.putBytes("trSpeeds", tileTransSpd, TRSPD_COUNT);
-  writer.putString("evSndTile", eventSoundTile);
-  writer.putString("evSndWifi", eventSoundWifi);
-  writer.putString("evSndWeb", eventSoundWeb);
-  writer.putString("evSndNotif", eventSoundNotif);
-  writer.putString("evSndEts2", eventSoundEts2);
-  writer.putString("evSndTouch", eventSoundTouch);
-  writer.putString("evSndTimer", eventSoundTimer);
-  writer.putUInt("timerDurSec", timerDurationSec);
-  writer.putUChar("timerPreset", timerPreset);
-  writer.putUChar("timerMode", timerMode);
-  writer.putUChar("pomoWork", pomoWorkMin);
-  writer.putUChar("pomoShort", pomoShortMin);
-  writer.putUChar("pomoLong", pomoLongMin);
-  writer.putUChar("pomoRounds", pomoRounds);
-  writer.putString("evSndPomoB", eventSoundPomoBreak);
-  writer.putString("evSndPomoW", eventSoundPomoWork);
-  for (int i = 0; i < ALARM_COUNT; i++) {
-    char k[12];
-    snprintf(k, sizeof(k), "alarm%d", i);
-    writer.putUInt(k, (uint32_t)alarms[i].hour
-                   | ((uint32_t)alarms[i].minute << 8)
-                   | ((uint32_t)(alarms[i].days & 0x7F) << 16)
-                   | ((uint32_t)(alarms[i].enabled ? 1 : 0) << 23)
-                   | ((uint32_t)(alarms[i].present ? 1 : 0) << 24)
-                   | (1UL << 25));
-    snprintf(k, sizeof(k), "alarmTone%d", i);
-    writer.putString(k, alarms[i].tone);
-  }
-  writer.putUShort("tileHidden", tileHiddenMask);
-  writer.putUChar("prioHidden", (uint8_t)(prioHiddenMask & 0xFF));
-  writer.putUShort("prioHidden2", (uint16_t)(prioHiddenMask & 0xFFFF));
-  writer.putUInt("prioHidden3", prioHiddenMask);
-  // Every priority tile's first-start setup has run by the time anything is
-  // saved (loadSettings() does it), so these are simply true from now on.
-  writer.putBool("vmPrioInit", true);
-  writer.putBool("browserPrioInit", true);
-  writer.putBool("obsPrioInit", true);
-  writer.putBool("beamngPrioInit", true);
-  writer.putBool("assettoPrioInit", true);
-  writer.putBool("nfsu2PrioInit", true);
-  writer.putBool("nfsmwPrioInit", true);
-  writer.putBool("nfscPrioInit", true);
-  writer.putBool("qbitPrioInit", true);
-  writer.putBool("bambuPrioInit", true);
-  writer.putBool("gfpsPrioInit", true);
-  writer.putBool("volPrioInit", true);
-  writer.putBool("abTileInit", true);
-  writer.putBool("cdTileInit", true);
-  for (int i = 0; i < NUM_ITEMS; i++) {
-    String base = "it" + String(i);
-    writer.putUChar((base + "id").c_str(),   items[i].id);
-    writer.putBool((base + "en").c_str(),    items[i].enabled);
-    writer.putUShort((base + "dur").c_str(), items[i].durationSec);
-    writer.putUChar((base + "ord").c_str(),  items[i].order);
-  }
-  writer.putUChar("bright",  curBrightness);
-  writer.putBool("dimAuto",  dimAutoOn);
-  writer.putUChar("dimFH",   dimFromH);
-  writer.putUChar("dimFM",   dimFromM);
-  writer.putUChar("dimTH",   dimToH);
-  writer.putUChar("dimTM",   dimToM);
-  writer.putUChar("dimLvl",  dimLevel);
-  writer.putString("wxCity",   weatherCity);
-  writer.putString("wxApiKey", weatherApiKey);
-  writer.putString("wxLang",   weatherLang);
-  writer.putUChar("wxPreset", wxPreset);
-  writer.putFloat("wxLat",    weatherLat);
-  writer.putFloat("wxLon",    weatherLon);
-  {
-    writer.putString("socH0", social[SOC_YT].handle);
-    writer.putString("socK0", social[SOC_YT].apiKey);
-    writer.putBool("socN0", social[SOC_YT].showName);
-    writer.putUChar("icoYt", iconSelYoutube);
-  }
-  writer.putString("currBase",  currencyBase);
-  writer.putString("currQuote", currencyQuote);
-  writer.putBool("currCompare", currencyCompareEnabled);
-  writer.putString("memoText", mementoBuf);
-  writer.putBytes("canvasBmp", canvasBitmap, CANVAS_COLS);
-  writer.putBytes("cdEvents", cdEvents, sizeof(cdEvents));
-  writer.putBool("cdFull", cdFullUnit);
-  writer.putUChar("cdLang", cdLang);
-  if (!writer.end()) {
-    // A failed write remains dirty and is retried after the debounce window.
+  collectSettings(writer);
+  bool saved = writer.end();
+  settingsLastError = writer.errorCode();
+  strncpy(settingsLastErrorKey, writer.errorKey(), sizeof(settingsLastErrorKey)-1);
+  settingsLastErrorKey[sizeof(settingsLastErrorKey)-1] = '\0';
+  if (!saved) {
+    // Do not print values, credentials or the configuration pack.
     saveSettingsDeferred();
-    Serial.println("[settings] NVS write failed; retry scheduled");
+    Serial.printf("[settings] NVS write failed: %s (%s); retry scheduled\n", esp_err_to_name(settingsLastError), settingsLastErrorKey);
   }
 }
 
@@ -11941,12 +11968,25 @@ static unsigned long gWebLoginAlertMs = 0;
 // One of the tile's alerts, in the web interface's language. False when the
 // tile is off or something more important has the panel.
 static bool webAlertShow(const char* en, const char* ro, const uint8_t* icon, bool sound) {
-  if (!webAccessEnabled || provisionMode || higherPriorityTileActive(PRIORITY_ID_WEB)) return false;
-  strncpy(notifBuf, strcmp(webUiLang, "en") != 0 ? ro : en, sizeof(notifBuf) - 1);
+  if (!webAccessEnabled || provisionMode) return false;
+  bool blocked = higherPriorityTileActive(PRIORITY_ID_WEB);
+  if (blocked && !notifActive) return false;
+  const char* text = strcmp(webUiLang, "en") != 0 ? ro : en;
+  if (notifActive) {
+    if (!priorityRecentMode && (blocked || webAccessAlertActive)) {
+      if (!alertQueue(text, icon, true, ++prioritySequence)) return false;
+      if (sound) nbPlayPreset(eventSoundWeb, BZ_CAT_NOTIF);
+      return true;
+    }
+    if (!alertQueueCurrent()) return false;
+  }
+  effectivePriorityOrder();
+  strncpy(notifBuf, text, sizeof(notifBuf) - 1);
   notifBuf[sizeof(notifBuf) - 1] = '\0';
   notifIconOverride  = icon;
   webAccessAlertActive = true;
   notifActive = true;
+  priorityMarkArrival(PRIORITY_ID_WEB);
   requestDisplayOp(DISPLAY_OP_START_NOTIF);
   if (sound) nbPlayPreset(eventSoundWeb, BZ_CAT_NOTIF);
   return true;
@@ -11996,10 +12036,10 @@ void handleAuthSetup() {
   }
   char hash[65];
   sha256hex(p.c_str(), hash);
-  saveAuth(u.c_str(), hash);
+  if (!saveAuth(u.c_str(), hash)) { server.send(500, "text/plain", "Account could not be saved"); return; }
 
   sendSessionCookie(u.c_str());
-  server.send(200, "application/json", String("{\"ok\":true,\"user\":\"") + u + "\"}");
+  server.send(200, "application/json", String("{\"ok\":true,\"user\":\"") + jsonEscape(u) + "\"}");
 }
 
 
@@ -12027,12 +12067,11 @@ void handleLogin() {
     gWebLoginAlertMs = millis() | 1;
 
   sendSessionCookie(u.c_str());
-  server.send(200, "application/json", String("{\"ok\":true,\"user\":\"") + u + "\"}");
+  server.send(200, "application/json", String("{\"ok\":true,\"user\":\"") + jsonEscape(u) + "\"}");
 }
 
 void handleLogout() {
-  // Token-ul e stateless (nu exista nicio lista de sesiuni pe ESP), deci
-  // "logout" inseamna doar stergerea cookie-ului din browser-ul curent.
+  // Tokens are stateless: logout removes only this browser's cookie.
   server.sendHeader("Set-Cookie", "sc_tok=; Path=/; HttpOnly; Max-Age=0; SameSite=Lax");
   server.send(200, "text/plain", "ok");
 }
@@ -12101,8 +12140,8 @@ void handleUpdateAccount() {
   } else {
     strncpy(finalHash, authPassHash, 64); finalHash[64] = '\0';
   }
-  saveAuth(newUser.c_str(), finalHash);
-  server.send(200, "application/json", String("{\"ok\":true,\"user\":\"") + newUser + "\"}");
+  if (!saveAuth(newUser.c_str(), finalHash)) { server.send(500, "text/plain", "Account could not be saved"); return; }
+  server.send(200, "application/json", String("{\"ok\":true,\"user\":\"") + jsonEscape(newUser) + "\"}");
 }
 
 // SOFTWARE UPDATE (OTA)
@@ -12240,6 +12279,8 @@ enum WifiJoinState : uint8_t { WIFI_JOIN_IDLE, WIFI_JOIN_START, WIFI_JOIN_WAIT, 
 static WifiJoinState wifiJoinState = WIFI_JOIN_IDLE;
 static bool wifiJoinOobe = false;
 static bool wifiJoinFromStation = false;
+static bool wifiJoinAutomatic = false;
+static bool wifiFallbackRetry = false;
 static String wifiJoinSsid;
 static String wifiJoinPass;
 static String wifiJoinPreviousSsid;
@@ -12254,7 +12295,7 @@ static bool wifiJoinBusy() {
 
 static void wifiJoinFail(const char* reason) {
   WiFi.setAutoReconnect(false);
-  WiFi.disconnect(false, true);
+  WiFi.disconnect(false, false);
   wifiJoinError = reason;
   wifiJoinPass = "";
   if (wifiJoinFromStation && wifiJoinPreviousSsid.length()) {
@@ -12276,6 +12317,7 @@ static void wifiJoinTick() {
   // A portal client may lose the AP briefly while the STA changes channels.
   // Complete the switch even if that client never receives the final poll.
   if (wifiJoinState == WIFI_JOIN_OK && !wifiJoinOobe && !wifiJoinFromStation &&
+      (!wifiJoinAutomatic || WiFi.softAPgetStationNum() == 0) &&
       millis() - wifiJoinFinishedMs >= 6000UL && !pendingModeSwitch) {
     pendingModeSwitch = 2;
   }
@@ -12284,7 +12326,7 @@ static void wifiJoinTick() {
     WiFi.scanDelete();
     WiFi.setAutoReconnect(false);
     WiFi.mode(wifiJoinFromStation ? WIFI_STA : WIFI_AP_STA);
-    WiFi.disconnect(false, true);
+    WiFi.disconnect(false, false);
     WiFi.begin(wifiJoinSsid.c_str(), wifiJoinPass.c_str());
     wifiJoinStartedMs = millis();
     wifiJoinState = WIFI_JOIN_WAIT;
@@ -12309,12 +12351,14 @@ static void wifiJoinTick() {
   if (wifiJoinState != WIFI_JOIN_WAIT) return;
   if (millis() - wifiJoinStartedMs >= 300UL &&
       WiFi.status() == WL_CONNECTED && WiFi.SSID() == wifiJoinSsid) {
-    prefs.begin("wifi", false);
-    size_t ssidLen = prefs.putString("ssid", wifiJoinSsid);
-    size_t passLen = prefs.putString("pass", wifiJoinPass);
-    bool saved = ssidLen == wifiJoinSsid.length() && passLen == wifiJoinPass.length();
-    if (saved) saved = prefs.putBool("verified", true) > 0;
-    prefs.end();
+    bool saved = wifiJoinAutomatic;
+    if (!wifiJoinAutomatic && prefs.begin("wifi", false)) {
+      size_t ssidLen = prefs.putString("ssid", wifiJoinSsid);
+      size_t passLen = prefs.putString("pass", wifiJoinPass);
+      saved = ssidLen == wifiJoinSsid.length() && passLen == wifiJoinPass.length();
+      if (saved) saved = prefs.putBool("verified", true) > 0;
+      prefs.end();
+    }
     if (!saved) { wifiJoinFail("save_failed"); return; }
     gWifiSsidCached = wifiJoinSsid;
     wifiJoinPass = "";
@@ -12366,6 +12410,7 @@ void handleConnect() {
     server.send(400, "text/plain", "Date de rețea invalide"); return;
   }
   if (wifiJoinBusy()) { server.send(409, "text/plain", "Verificarea rețelei este în curs"); return; }
+  wifiJoinAutomatic = false;
   if (provisionMode) {
     wifiJoinSsid = newSSID;
     wifiJoinPass = newPass;
@@ -12428,6 +12473,7 @@ void handleOobeWifi() {
     server.send(400, "text/plain", "Invalid network credentials"); return;
   }
   if (wifiJoinBusy()) { server.send(409, "text/plain", "Network check in progress"); return; }
+  wifiJoinAutomatic = false;
   wifiJoinSsid = ssid;
   wifiJoinPass = pass;
   wifiJoinOobe = true;
@@ -12439,9 +12485,13 @@ void handleOobeWifi() {
 
 void handleOobeFinish() {
   if (!provisionMode || oobeComplete) { server.send(404, "text/plain", "Not found"); return; }
-  prefs.begin("wifi", true);
-  bool hasWifi = prefs.getString("ssid", "").length() > 0 && prefs.getBool("verified", false);
-  prefs.end();
+  bool hasWifi = false;
+  if (prefs.begin("wifi", true)) {
+    hasWifi = prefs.getString("ssid", "").length() > 0 && prefs.getBool("verified", false);
+    prefs.end();
+  } else if (server.arg("ap") != "1") {
+    server.send(503, "text/plain", "Could not read the saved network"); return;
+  }
   if (wifiJoinBusy()) { server.send(409, "text/plain", "Network check in progress"); return; }
   if (server.arg("ap") != "1" && !hasWifi) {
     server.send(409, "text/plain", "Network is not connected"); return;
@@ -12452,12 +12502,15 @@ void handleOobeFinish() {
   // Wi-Fi is optional during first-run setup. Keep the clock in AP mode when
   // the user skips this step, even if an earlier attempt saved credentials.
   uint8_t chosenStartMode = (!hasWifi || server.arg("ap") == "1") ? START_MODE_AP : START_MODE_WIFI;
-  if (!setOobeComplete(true)) {
-    server.send(500, "text/plain", "Could not complete setup"); return;
-  }
   defaultStartMode = chosenStartMode;
   saveSettingsDeferred();
   saveSettingsFlush();
+  if (settingsDirty) {
+    server.send(503, "text/plain", "Could not save the startup mode"); return;
+  }
+  if (!setOobeComplete(true)) {
+    server.send(503, "text/plain", "Could not complete setup"); return;
+  }
   server.send(200, "application/json", "{\"ok\":true}");
   delay(500);
   ESP.restart();
@@ -12465,6 +12518,10 @@ void handleOobeFinish() {
 
 void handleSettings() {
   if (!checkAuth()) return;
+  if (server.hasArg("priorityRecent")) {
+    priorityRecentMode = server.arg("priorityRecent") == "1";
+    requestDisplayOp(DISPLAY_OP_REFRESH_VISIBLE);
+  }
   if (server.hasArg("buzzer")) buzzerOn = (server.arg("buzzer") == "1");
   bool hideIconTouched = false;
   if (server.hasArg("hideIcons")) {
@@ -12519,6 +12576,7 @@ void handleSettings() {
   if (server.hasArg("hideIconVolume"))    { bool v = (server.arg("hideIconVolume")    == "1"); if (v != hideIconVolume)    hideIconTouched = true; hideIconVolume    = v; }
   if (server.hasArg("npAdaptiveIcon"))     { npAdaptiveIcon = (server.arg("npAdaptiveIcon") == "1"); }
   bool iconSelTouched = false;
+  if (server.hasArg("volumeDuration")) { int v = server.arg("volumeDuration").toInt(); if (v >= 1 && v <= 10) volumeDurationSec = (uint8_t)v; }
   if (server.hasArg("volumeAdaptiveIcon")) { volumeAdaptiveIcon = server.arg("volumeAdaptiveIcon") == "1"; iconSelTouched = true; }
 
   if (server.hasArg("iconSelYt"))    { int v = server.arg("iconSelYt").toInt();    if (v >= 0 && v <= (int)ICON_CATALOG_COUNT) { if ((uint8_t)v != iconSelYoutube)   iconSelTouched = true; iconSelYoutube   = (uint8_t)v; } }
@@ -12528,6 +12586,7 @@ void handleSettings() {
   if (server.hasArg("iconSelNotif")) { int v = server.arg("iconSelNotif").toInt(); if (v >= 0 && v <= (int)ICON_CATALOG_COUNT) { if ((uint8_t)v != iconSelNotif)      iconSelTouched = true; iconSelNotif      = (uint8_t)v; } }
   if (server.hasArg("iconSelNpMusic")) { int v = server.arg("iconSelNpMusic").toInt(); if (v >= 0 && v <= (int)ICON_CATALOG_COUNT) { if ((uint8_t)v != iconSelNpMusic) iconSelTouched = true; iconSelNpMusic = (uint8_t)v; } }
   if (server.hasArg("iconSelNpVideo")) { int v = server.arg("iconSelNpVideo").toInt(); if (v >= 0 && v <= (int)ICON_CATALOG_COUNT) { if ((uint8_t)v != iconSelNpVideo) iconSelTouched = true; iconSelNpVideo = (uint8_t)v; } }
+  if (server.hasArg("iconSelNpSpotify")) { int v = server.arg("iconSelNpSpotify").toInt(); if (v >= 0 && v <= (int)ICON_CATALOG_COUNT) { iconSelNpSpotify = (uint8_t)v; iconSelTouched = true; } }
   if (server.hasArg("iconSelNpPaused")) { int v = server.arg("iconSelNpPaused").toInt(); if (v >= 0 && v <= (int)ICON_CATALOG_COUNT) { if ((uint8_t)v != iconSelNpPaused) iconSelTouched = true; iconSelNpPaused = (uint8_t)v; } }
   if (server.hasArg("iconSelPress")) { int v = server.arg("iconSelPress").toInt(); if (v >= 0 && v <= (int)ICON_CATALOG_COUNT) { if ((uint8_t)v != iconSelPressure)   iconSelTouched = true; iconSelPressure   = (uint8_t)v; } }
   if (server.hasArg("iconSelCurr"))  { int v = server.arg("iconSelCurr").toInt();  if (v >= 0 && v <= (int)ICON_CATALOG_COUNT) { if ((uint8_t)v != iconSelCurrency)   iconSelTouched = true; iconSelCurrency   = (uint8_t)v; } }
@@ -12633,6 +12692,11 @@ void handleSettings() {
     // Only the two the interface actually ships; anything else is ignored
     // rather than stored and handed back as a language nobody can read.
     if (l == "en" || l == "ro") strcpy(webUiLang, l.c_str());
+  }
+  if (server.hasArg("wifiautoretry")) wifiAutoRetry = server.arg("wifiautoretry") == "1";
+  if (server.hasArg("wifiretrysec")) {
+    long seconds = server.arg("wifiretrysec").toInt();
+    if (seconds >= 30 && seconds <= 300) wifiRetrySec = (uint16_t)seconds;
   }
   if (server.hasArg("startmode")) {
     int m = server.arg("startmode").toInt();
@@ -12978,7 +13042,8 @@ void handleEventSoundSett() {
   String p  = server.arg("preset");
   char* target = nullptr;
   size_t targetSize = 0;
-  if (ev == "tile")       { target = eventSoundTile;  targetSize = sizeof(eventSoundTile); }
+  if (ev == "startup")   { target = eventSoundStartup; targetSize = sizeof(eventSoundStartup); }
+  else if (ev == "tile")  { target = eventSoundTile;  targetSize = sizeof(eventSoundTile); }
   else if (ev == "wifi")  { target = eventSoundWifi;  targetSize = sizeof(eventSoundWifi); }
   else if (ev == "notif") { target = eventSoundNotif; targetSize = sizeof(eventSoundNotif); }
   else if (ev == "web")   { target = eventSoundWeb;   targetSize = sizeof(eventSoundWeb);  }
@@ -13078,8 +13143,7 @@ void handleAccentSett() {
     }
     shape = (uint8_t)s;
   }
-  // Nimic nu se scrie pana cand tot ce a venit nu e valid, ca o forma gresita
-  // sa nu lase in urma o culoare deja salvata.
+  // Validate every submitted color before saving any of them.
   if (hasHex) {
     hex.toCharArray(accentColor, sizeof(accentColor));
   }
@@ -13135,21 +13199,62 @@ String jsonEscape(const String& in) {
 // than a pair of fields on /settings, because /settings only accepts a tile
 // payload that is complete and valid - and adding a tile back is precisely the
 // moment the two would have to be sent together and agree.
+static String lastReminderResetId;
+static String lastCanvasResetId;
 void handleTileHidden() {
   if (!checkAuth()) return;
+  String resetId = server.hasArg("memoReset") ? server.arg("memoReset") : String();
+  if (resetId.length() > 40) { server.send(400, "text/plain", "Invalid reminder reset ID"); return; }
+  for (size_t i = 0; i < resetId.length(); ++i) {
+    char c = resetId[i];
+    if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-')) {
+      server.send(400, "text/plain", "Invalid reminder reset ID"); return;
+    }
+  }
+  String canvasResetId = server.hasArg("canvasReset") ? server.arg("canvasReset") : String();
+  if (canvasResetId.length() > 40) { server.send(400, "text/plain", "Invalid canvas reset ID"); return; }
+  for (size_t i = 0; i < canvasResetId.length(); ++i) {
+    char c = canvasResetId[i];
+    if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-')) {
+      server.send(400, "text/plain", "Invalid canvas reset ID"); return;
+    }
+  }
+  uint16_t previousMask = tileHiddenMask, nextMask = tileHiddenMask;
+  uint32_t nextPrioMask = prioHiddenMask;
   if (server.hasArg("circuit")) {
     long v = server.arg("circuit").toInt();
     if (v < 0 || v > 0xFFFF) { server.send(400, "text/plain", "Masca invalida"); return; }
-    tileHiddenMask = (uint16_t)v;
+    nextMask = (uint16_t)v;
   }
   if (server.hasArg("prio")) {
     long v = server.arg("prio").toInt();
     if (v < 0 || v > 0x7FFFFFFFL) { server.send(400, "text/plain", "Masca invalida"); return; }
-    prioHiddenMask = (uint32_t)v;
+    nextPrioMask = (uint32_t)v;
+  }
+  tileHiddenMask = nextMask; prioHiddenMask = nextPrioMask;
+  // The reminder's text belongs to this tile, and should not reappear when
+  // the user explicitly removes it and adds it back later.
+  bool reminderRemoved = !(previousMask & (1u << ITEM_MEMENTO)) && (tileHiddenMask & (1u << ITEM_MEMENTO));
+  bool resetReminder = resetId.length() ? resetId != lastReminderResetId : reminderRemoved;
+  if (resetReminder) {
+    mementoBuf[0] = '\0';
+    if (resetId.length()) lastReminderResetId = resetId;
+    requestDisplayOp(DISPLAY_OP_REFRESH_VISIBLE);
+  }
+  // A reset ID preserves an explicit deletion even if remove and re-add coalesce.
+  bool canvasRemoved = !(previousMask & (1u << ITEM_CANVAS)) && (tileHiddenMask & (1u << ITEM_CANVAS));
+  bool resetCanvas = canvasResetId.length() ? canvasResetId != lastCanvasResetId : canvasRemoved;
+  if (resetCanvas) {
+    memset(canvasBitmap, 0, sizeof(canvasBitmap));
+    if (canvasResetId.length()) lastCanvasResetId = canvasResetId;
+    requestDisplayOp(DISPLAY_OP_REFRESH_VISIBLE);
   }
   applyTileHiddenMask();
   saveSettingsDeferred();
-  server.send(200, "text/plain", "OK");
+  // Share the same bounded, deferred commit as other settings. Committing the
+  // whole configuration for each click stalls HTTP and amplifies rapid edits.
+  // All deliberate restart paths flush pending settings before restarting.
+  server.send(202, "text/plain", "Accepted");
 }
 
 // Polled once a second for as long as the Tile Manager is open, so it stays
@@ -13567,6 +13672,10 @@ void handleState() {
   json += netTimeSync ? "true" : "false";
   json += ",\"defaultStartMode\":";
   json += defaultStartMode;
+  json += ",\"wifiAutoRetry\":";
+  json += wifiAutoRetry ? "true" : "false";
+  json += ",\"wifiRetrySec\":";
+  json += wifiRetrySec;
   json += ",\"dateformat\":";
   json += dateFormat;
   json += ",\"datelang\":";
@@ -13684,6 +13793,8 @@ void handleState() {
   json += abMode;
   json += ",\"volumeAdaptiveIcon\":";
   json += volumeAdaptiveIcon ? "true" : "false";
+  json += ",\"volumeDuration\":";
+  json += volumeDurationSec;
   json += ",\"gameFpsEnabled\":";
   json += gameFpsEnabled ? "true" : "false";
   json += ",\"volumeEnabled\":";
@@ -13740,6 +13851,8 @@ void handleState() {
   json += ets2OrderFirst ? "true" : "false";
   json += ",\"nowPlayingIsPriority\":";
   json += nowPlayingIsPriority ? "true" : "false";
+  json += ",\"priorityRecent\":";
+  json += priorityRecentMode ? "true" : "false";
   json += ",\"priorityOrder\":\"";
   json += priorityOrderToString();
   json += "\"";
@@ -13755,6 +13868,7 @@ void handleState() {
   json += hideIconWeather ? "true" : "false";
   json += ",\"hideIconNotif\":";
   json += hideIconNotif ? "true" : "false";
+  json += ",\"npVisualizer\":";json+=npVisualizer?"true":"false";json+=",\"npVisualizerStyle\":";json+=npVisualizerStyle;json+=",\"npVisualizerSensitivity\":";json+=npVisualizerSensitivity;
   json += ",\"hideIconNowPlaying\":";
   json += hideIconNowPlaying ? "true" : "false";
   json += ",\"hideIconPressure\":";
@@ -13807,6 +13921,10 @@ void handleState() {
   json += iconSelNpVideo;
   json += ",\"iconSelNpPaused\":";
   json += iconSelNpPaused;
+  json += ",\"iconSelNpSpotify\":";
+  json += iconSelNpSpotify;
+  json += ",\"npSourceMode\":";
+  json += npSourceMode;
   json += ",\"iconSelPressure\":";
   json += iconSelPressure;
   json += ",\"iconSelCurrency\":";
@@ -14110,6 +14228,9 @@ void handleState() {
   json += ",\"canvasBmp\":\"";
   json += canvasBitmapToHex();
   json += "\"";
+  json += ",\"evSndStartup\":\"";
+  json.escaped(eventSoundStartup);
+  json += "\"";
   json += ",\"evSndTile\":\"";
   json.escaped(eventSoundTile);
   json += "\"";
@@ -14241,6 +14362,16 @@ void handleHwState() {
   j += String(hwSketchFree);
   j += ",\"flashSize\":";
   j += String(ESP.getFlashChipSize());
+  nvs_stats_t settingsStorage;
+  if (nvs_get_stats(settingsPartitionFor("settings"), &settingsStorage) == ESP_OK) {
+    j += ",\"nvsFreeEntries\":"; j += String(settingsStorage.available_entries);
+    j += ",\"nvsTotalEntries\":"; j += String(settingsStorage.total_entries);
+  }
+  nvs_stats_t systemStorage;
+  if (settingsExtReady && nvs_get_stats(nullptr, &systemStorage) == ESP_OK) {
+    j += ",\"systemNvsFreeEntries\":"; j += String(systemStorage.available_entries);
+    j += ",\"systemNvsTotalEntries\":"; j += String(systemStorage.total_entries);
+  }
   j += ",\"uptime\":";
   j += String(millis() / 1000);
   float chipTempC = 0.0f;
@@ -14275,7 +14406,7 @@ void handleHwState() {
 // a namespace the file leaves out is not touched.
 struct BackupPart { const char* name; const char* spaces[2]; };
 static const BackupPart BACKUP_PARTS[] = {
-  { "custom", { "settings", nullptr } },
+  { "custom", { "settings", "profiles" } },
   { "conn",   { "wifi",     "apcfg" } },
   { "users",  { "auth",     nullptr } },
 };
@@ -14318,10 +14449,10 @@ static bool backupIsInteger(const char* s, bool allowSign) {
 }
 
 // One key as ,"key":["type",value] - or nothing, when it can't be read.
-static void backupExportEntry(ChunkedResponse& out, nvs_handle_t h, const char* key,
+static bool backupExportEntry(ChunkedResponse& out, nvs_handle_t h, const char* key,
                               nvs_type_t type, bool& first) {
   const char* typeName = backupTypeName(type);
-  if (!typeName) return;
+  if (!typeName) return false;
   char num[26];
   char* text = nullptr;   // a string, or a blob already turned into hex
   bool quoted = false;
@@ -14337,16 +14468,16 @@ static void backupExportEntry(ChunkedResponse& out, nvs_handle_t h, const char* 
     case NVS_TYPE_I64: { int64_t v = 0;  r = nvs_get_i64(h, key, &v); snprintf(num, sizeof num, "\"%lld\"", (long long)v); break; }
     case NVS_TYPE_STR: {
       size_t len = 0;
-      if (nvs_get_str(h, key, nullptr, &len) != ESP_OK || len == 0) return;
+      if (nvs_get_str(h, key, nullptr, &len) != ESP_OK || len == 0 || len > BACKUP_STR_MAX) return false;
       text = (char*)malloc(len);
-      if (!text) return;
+      if (!text) return false;
       r = nvs_get_str(h, key, text, &len);
       quoted = true;
       break;
     }
     case NVS_TYPE_BLOB: {
       size_t len = 0;
-      if (nvs_get_blob(h, key, nullptr, &len) != ESP_OK || len > BACKUP_BLOB_MAX) return;
+      if (nvs_get_blob(h, key, nullptr, &len) != ESP_OK || len > BACKUP_BLOB_MAX) return false;
       uint8_t* bytes = (uint8_t*)malloc(len ? len : 1);
       text = (char*)malloc(len * 2 + 1);
       if (bytes && text && (r = nvs_get_blob(h, key, bytes, &len)) == ESP_OK)
@@ -14356,7 +14487,7 @@ static void backupExportEntry(ChunkedResponse& out, nvs_handle_t h, const char* 
       quoted = true;
       break;
     }
-    default: return;
+    default: return false;
   }
   if (r == ESP_OK) {
     if (!first) out += ",";
@@ -14371,28 +14502,33 @@ static void backupExportEntry(ChunkedResponse& out, nvs_handle_t h, const char* 
     out += "]";
   }
   free(text);
+  return r == ESP_OK;
 }
 
-static void backupExportSpace(ChunkedResponse& out, const char* space) {
+static bool backupExportSpace(ChunkedResponse& out, const char* space) {
   out += "\"";
   out += space;
   out += "\":{";
   nvs_handle_t h;
   // A namespace nothing was ever written to doesn't exist yet: it goes out empty.
-  if (nvs_open(space, NVS_READONLY, &h) == ESP_OK) {
+  esp_err_t opened = settingsNvsOpen(space, NVS_READONLY, &h);
+  bool ok = opened == ESP_OK || opened == ESP_ERR_NVS_NOT_FOUND;
+  if (opened == ESP_OK) {
     bool first = true;
     nvs_iterator_t it = nullptr;
     esp_err_t res = nvs_entry_find_in_handle(h, NVS_TYPE_ANY, &it);
     while (res == ESP_OK) {
       nvs_entry_info_t info;
       nvs_entry_info(it, &info);
-      backupExportEntry(out, h, info.key, info.type, first);
+      if (!backupExportEntry(out, h, info.key, info.type, first)) ok = false;
       res = nvs_entry_next(&it);
     }
+    if (res != ESP_ERR_NVS_NOT_FOUND) ok = false;
     nvs_release_iterator(it);
     nvs_close(h);
   }
   out += "}";
+  return ok;
 }
 
 // GET /backup?custom=1&conn=1&users=1 - the parts asked for, as one file.
@@ -14404,11 +14540,26 @@ void handleBackupExport() {
     server.send(400, "application/json", "{\"ok\":false,\"err\":\"Alegeti ce doriti sa exportati\"}");
     return;
   }
-  // A change still waiting for its deferred write belongs in the file too.
-  saveSettingsFlush();
+  // Prefer committed NVS. If it cannot be written, export the complete live
+  // settings instead so the user can rescue them without masking the failure.
+  bool liveSettings = false;
+  uint8_t* snapshotPack = nullptr;
+  if (server.arg("custom") == "1") {
+    saveSettingsFlush();
+    liveSettings = settingsDirty;
+    if (liveSettings) {
+      snapshotPack = (uint8_t*)malloc(CFG_PACK_MAX * CFG_PACK_REC);
+      if (!snapshotPack) { server.send(503, "application/json", "{\"ok\":false,\"err\":\"Not enough memory to export current settings\"}"); return; }
+      LiveSettingsBackup check(nullptr, snapshotPack);
+      collectSettings(check);
+      if (!check.isValid()) { free(snapshotPack); server.send(503, "application/json", "{\"ok\":false,\"err\":\"Current settings could not be exported\"}"); return; }
+    }
+  }
   ChunkedResponse out(server);
   out.begin("application/json");
-  out += "{\"device\":\"Octoglow\",\"backupFormat\":2,\"firmwareVersion\":\"" FW_VERSION "\",\"parts\":[";
+  out += "{\"device\":\"Octoglow\",\"backupFormat\":2,\"firmwareVersion\":\"" FW_VERSION "\",\"settingsSource\":\"";
+  out += liveSettings ? "live" : "nvs";
+  out += "\",\"parts\":[";
   bool first = true;
   for (const BackupPart& part : BACKUP_PARTS) {
     if (server.arg(part.name) != "1") continue;
@@ -14419,6 +14570,7 @@ void handleBackupExport() {
     out += "\"";
   }
   out += "],\"nvs\":{";
+  bool exportOk = true;
   first = true;
   for (const BackupPart& part : BACKUP_PARTS) {
     if (server.arg(part.name) != "1") continue;
@@ -14426,11 +14578,43 @@ void handleBackupExport() {
       if (!space) continue;
       if (!first) out += ",";
       first = false;
-      backupExportSpace(out, space);
+      if (liveSettings && strcmp(space, "settings") == 0) {
+        out += "\"settings\":{";
+        LiveSettingsBackup snapshot(&out, snapshotPack);
+        collectSettings(snapshot);
+        snapshot.finish();
+        exportOk = snapshot.isValid() && exportOk;
+        out += "}";
+      } else exportOk = backupExportSpace(out, space) && exportOk;
     }
   }
-  out += "}}";
+  out += "},\"complete\":";
+  out += exportOk ? "true" : "false";
+  out += "}";
   out.end();
+  free(snapshotPack);
+}
+
+// Clients use this before applying a redacted backup to avoid data loss on
+// older firmware which would otherwise erase the existing API keys.
+void handleBackupCapabilities() {
+  if (!checkAuth()) return;
+  server.send(200, "application/json", "{\"redactedRestore\":true}");
+}
+
+// Safe diagnostics: only error codes and space counts, never saved values.
+void handleStorageHealth() {
+  if (!checkAuth()) return;
+  nvs_stats_t stats;
+  bool known = nvs_get_stats(settingsPartitionFor("settings"), &stats) == ESP_OK;
+  String json = "{\"pending\":"; json += settingsDirty ? "true" : "false";
+  json += ",\"error\":\""; json += esp_err_to_name(settingsLastError);
+  json += "\",\"key\":\""; json += jsonEscape(settingsLastErrorKey);
+  json += "\",\"packRecovered\":"; json += gCfgPackRecovered ? "true" : "false";
+  json += ",\"packDamaged\":"; json += gCfgPackDamaged ? "true" : "false";
+  if (known) { json += ",\"usedEntries\":"; json += stats.used_entries; json += ",\"freeEntries\":"; json += stats.free_entries; json += ",\"availableEntries\":"; json += stats.available_entries; json += ",\"totalEntries\":"; json += stats.total_entries; }
+  json += "}";
+  server.send(200, "application/json", json);
 }
 
 // Whether this build can write the entry back exactly as it stands.
@@ -14456,10 +14640,11 @@ static bool backupEntryValid(const char* key, JsonVariantConst entry) {
   }
 }
 
-static bool backupRestoreSpace(const char* space, JsonObjectConst entries) {
+static bool backupRestoreSpace(const char* space, JsonObjectConst entries, bool clearExisting = true) {
   nvs_handle_t h;
-  if (nvs_open(space, NVS_READWRITE, &h) != ESP_OK) return false;
-  bool ok = nvs_erase_all(h) == ESP_OK;
+  if (settingsNvsOpen(space, NVS_READWRITE, &h) != ESP_OK) return false;
+  bool ok = !clearExisting || nvs_erase_all(h) == ESP_OK;
+  if (!ok) { nvs_close(h); return false; }
   for (JsonPairConst kv : entries) {
     const char* key = kv.key().c_str();
     nvs_type_t type;
@@ -14504,7 +14689,7 @@ static void restoreNvsBackup(JsonObjectConst nvs) {
   int spaces = 0;
   for (const BackupPart& part : BACKUP_PARTS) {
     for (const char* space : part.spaces) {
-      if (!space || !nvs[space].is<JsonObjectConst>()) continue;
+      if (!space || !nvs[space].is<JsonObjectConst>() || nvs[space].as<JsonObjectConst>().size() == 0) continue;
       spaces++;
       for (JsonPairConst kv : nvs[space].as<JsonObjectConst>()) {
         if (!backupEntryValid(kv.key().c_str(), kv.value())) {
@@ -14531,13 +14716,39 @@ static void restoreNvsBackup(JsonObjectConst nvs) {
     }
   }
 
+  // Flush changes already acknowledged in the UI before snapshotting NVS.
+  saveSettingsFlush();
+  if (settingsDirty) {
+    server.send(503, "application/json", "{\"ok\":false,\"err\":\"Setările curente nu au putut fi salvate înainte de restaurare\"}");
+    return;
+  }
+  uint32_t restoreMask = 0;
+  for (uint8_t i = 0; i < 5; ++i) {
+    if (nvs[RESTORE_SPACES[i]].is<JsonObjectConst>() && nvs[RESTORE_SPACES[i]].as<JsonObjectConst>().size() > 0)
+      restoreMask |= (1u << i);
+  }
+  if ((restoreMask & (1u << 2)) && (restoreMask & (1u << 4))) restoreMask |= (1u << 5);
   settingsFrozen = true;
+  if (!restoreJournalPrepare(restoreMask)) {
+    // A failed marker commit is ambiguous: resolve it before accepting writes.
+    bool safe = restoreJournalRecover();
+    if (safe) settingsFrozen = false;
+    server.send(503, "application/json", "{\"ok\":false,\"err\":\"Nu există suficient spațiu sigur pentru restaurare\"}");
+    if (!safe) { delay(500); ESP.restart(); }
+    return;
+  }
   saveSettingsCancel();
   bool ok = true;
-  for (const BackupPart& part : BACKUP_PARTS)
-    for (const char* space : part.spaces)
-      if (space && nvs[space].is<JsonObjectConst>())
-        ok = backupRestoreSpace(space, nvs[space].as<JsonObjectConst>()) && ok;
+  for (const BackupPart& part : BACKUP_PARTS) {
+    if (!ok) break;
+    for (const char* space : part.spaces) {
+      if (space && nvs[space].is<JsonObjectConst>() && nvs[space].as<JsonObjectConst>().size() > 0 &&
+          !backupRestoreSpace(space, nvs[space].as<JsonObjectConst>())) {
+        ok = false;
+        break;
+      }
+    }
+  }
 
   // A full account + connection backup can complete first-run setup directly.
   // A partial restore leaves the current wizard state unchanged.
@@ -14549,9 +14760,19 @@ static void restoreNvsBackup(JsonObjectConst nvs) {
     if (strlen(user) > 0 && strlen(ssid) > 0 && !setOobeComplete(true)) ok = false;
   }
 
-  // Restarted either way: what was written is already in NVS.
-  if (ok) server.send(200, "application/json", "{\"ok\":true}");
-  else server.send(500, "application/json", "{\"ok\":false,\"err\":\"Backup-ul nu a putut fi scris complet\"}");
+  // Commit the transaction only after every selected namespace and OOBE state
+  // succeeded. A failure or restart before this point rolls the snapshot back.
+  if (ok) {
+    bool finished = restoreJournalFinish();
+    server.send(finished ? 200 : 500, "application/json", finished
+      ? "{\"ok\":true}"
+      : "{\"ok\":false,\"err\":\"Starea restaurării va fi verificată la repornire\"}");
+  } else {
+    bool recovered = restoreJournalRecover();
+    server.send(500, "application/json", recovered
+      ? "{\"ok\":false,\"err\":\"Restaurarea a eșuat; setările anterioare au fost recuperate\"}"
+      : "{\"ok\":false,\"err\":\"Restaurarea a eșuat; recuperarea se va reîncerca la repornire\"}");
+  }
   delay(500);
   ESP.restart();
 }
@@ -14562,14 +14783,44 @@ void handleBackupRestore() {
     server.send(400, "application/json", "{\"ok\":false,\"err\":\"Lipseste corpul cererii\"}");
     return;
   }
-  DynamicJsonDocument doc(8192);
+  DynamicJsonDocument doc(24576);
   DeserializationError err = deserializeJson(doc, server.arg("plain"));
   if (err || !doc.is<JsonObject>()) {
     server.send(400, "application/json", "{\"ok\":false,\"err\":\"JSON invalid\"}");
     return;
   }
   JsonObject s = doc.as<JsonObject>();
+  if (s["complete"].is<bool>() && !s["complete"].as<bool>()) {
+    server.send(400, "application/json", "{\"ok\":false,\"err\":\"Backup is incomplete\"}");
+    return;
+  }
   if (s["nvs"].is<JsonObject>()) {
+    // A settings object with no entries is corrupt. Some older exports contain
+    // empty optional namespaces (e.g. no custom AP); those are ignored below.
+    JsonObjectConst incoming = s["nvs"].as<JsonObjectConst>();
+    if (incoming["settings"].is<JsonObjectConst>() && incoming["settings"].as<JsonObjectConst>().size() == 0) {
+      server.send(400, "application/json", "{\"ok\":false,\"err\":\"Backupul conține setări goale\"}");
+      return;
+    }
+    if (s["omitSecrets"] == true && s["nvs"]["settings"].is<JsonObject>()) {
+      // Redacted files deliberately lack API keys. Preserve this clock's keys
+      // instead of replacing them with empty values when the namespace resets.
+      JsonObject entries = s["nvs"]["settings"].as<JsonObject>();
+      if (!entries.containsKey("wxApiKey")) {
+        JsonArray value = entries.createNestedArray("wxApiKey");
+        if (value.isNull() || !value.add("str") || !value.add(weatherApiKey)) {
+          server.send(400, "application/json", "{\"ok\":false,\"err\":\"Backupul este prea mare pentru restaurare sigură\"}");
+          return;
+        }
+      }
+      if (!entries.containsKey("socK0")) {
+        JsonArray value = entries.createNestedArray("socK0");
+        if (value.isNull() || !value.add("str") || !value.add(social[SOC_YT].apiKey)) {
+          server.send(400, "application/json", "{\"ok\":false,\"err\":\"Backupul este prea mare pentru restaurare sigură\"}");
+          return;
+        }
+      }
+    }
     restoreNvsBackup(s["nvs"].as<JsonObjectConst>());
     return;
   }
@@ -14578,6 +14829,20 @@ void handleBackupRestore() {
   // exported before format 2, set on the same globals handleSettings() and
   // loadSettings() use and saved in one go. It never carried the Wi-Fi, the
   // account or the API keys, so those are left as they are.
+  saveSettingsFlush();
+  if (settingsDirty) {
+    server.send(503, "application/json", "{\"ok\":false,\"err\":\"Setările curente nu au putut fi salvate înainte de restaurare\"}");
+    return;
+  }
+  settingsFrozen = true;
+  if (!restoreJournalPrepare(1u)) {
+    bool safe = restoreJournalRecover();
+    if (safe) settingsFrozen = false;
+    server.send(503, "application/json", "{\"ok\":false,\"err\":\"Nu există suficient spațiu sigur pentru restaurare\"}");
+    if (!safe) { delay(500); ESP.restart(); }
+    return;
+  }
+  if (s.containsKey("priorityRecent")) priorityRecentMode = s["priorityRecent"].as<bool>();
   if (s.containsKey("buzzer"))        buzzerOn     = s["buzzer"].as<bool>();
   if (s.containsKey("buzzerVolume")) {
     int v = s["buzzerVolume"].as<int>();
@@ -14668,6 +14933,11 @@ void handleBackupRestore() {
   }
   // Spelled out rather than via restoreRange(): that lambda is declared
   // further down this function, well after this line.
+  if (s.containsKey("wifiAutoRetry")) wifiAutoRetry = s["wifiAutoRetry"].as<bool>();
+  if (s.containsKey("wifiRetrySec")) {
+    int seconds = s["wifiRetrySec"].as<int>();
+    if (seconds >= 30 && seconds <= 300) wifiRetrySec = (uint16_t)seconds;
+  }
   if (s.containsKey("defaultStartMode")) {
     int v = s["defaultStartMode"].as<int>();
     if (v >= START_MODE_WIFI && v <= START_MODE_AP) defaultStartMode = (uint8_t)v;
@@ -14698,8 +14968,8 @@ void handleBackupRestore() {
     const char* v = s["wxLang"] | "";
     strncpy(weatherLang, v, sizeof(weatherLang) - 1); weatherLang[sizeof(weatherLang) - 1] = '\0';
   }
-  // Notă: cheia API meteo (weatherApiKey) nu e inclusă în /state din motive
-  // de securitate, deci nu poate fi nici restaurată - trebuie reintrodusa manual.
+  // Legacy state exports omit the weather API key for security, so it must be
+  // entered again after restoring that older format.
 
   if (s.containsKey("currencyBase")) {
     const char* v = s["currencyBase"] | "";
@@ -14713,6 +14983,7 @@ void handleBackupRestore() {
 
   if (s.containsKey("volumeEnabled")) volumeEnabled = s["volumeEnabled"].as<bool>();
   if (s.containsKey("volumeAdaptiveIcon")) volumeAdaptiveIcon = s["volumeAdaptiveIcon"].as<bool>();
+  if (s.containsKey("volumeDuration")) { int v = s["volumeDuration"].as<int>(); if (v >= 1 && v <= 10) volumeDurationSec = (uint8_t)v; }
   if (s.containsKey("hideIconVolume")) hideIconVolume = s["hideIconVolume"].as<bool>();
   if (s.containsKey("iconSelVolume")) { int v = s["iconSelVolume"].as<int>(); if (v >= 0 && v <= ICON_CATALOG_COUNT) iconSelVolume = (uint8_t)v; }
   if (s.containsKey("fontTypeVolume")) { int v = s["fontTypeVolume"].as<int>(); if (fontModeOk(v)) fontTypeVolume = (uint8_t)v; }
@@ -14749,6 +15020,8 @@ void handleBackupRestore() {
   if (s.containsKey("hideIconReminder"))    hideIconReminder   = s["hideIconReminder"].as<bool>();
   if (s.containsKey("hideIconWeather"))     hideIconWeather    = s["hideIconWeather"].as<bool>();
   if (s.containsKey("hideIconNotif"))       hideIconNotif      = s["hideIconNotif"].as<bool>();
+  if(s.containsKey("npVisualizer"))npVisualizer=s["npVisualizer"].as<bool>();
+
   if (s.containsKey("hideIconNowPlaying"))  hideIconNowPlaying = s["hideIconNowPlaying"].as<bool>();
   if (s.containsKey("hideIconPressure"))    hideIconPressure   = s["hideIconPressure"].as<bool>();
   if (s.containsKey("hideIconCurrency"))    hideIconCurrency   = s["hideIconCurrency"].as<bool>();
@@ -14773,6 +15046,8 @@ void handleBackupRestore() {
   restoreIcon("iconSelNpMusic",  iconSelNpMusic);
   restoreIcon("iconSelNpVideo",  iconSelNpVideo);
   restoreIcon("iconSelNpPaused", iconSelNpPaused);
+  restoreIcon("iconSelNpSpotify", iconSelNpSpotify);
+  if (s.containsKey("npSourceMode")) { int v = s["npSourceMode"].as<int>(); if (v >= 0 && v <= 2) npSourceMode = (uint8_t)v; }
   restoreIcon("iconSelPressure", iconSelPressure);
   restoreIcon("iconSelCurrency", iconSelCurrency);
   restoreIcon("iconSelIp",       iconSelIp);
@@ -14794,6 +15069,8 @@ void handleBackupRestore() {
       if (v >= lo && v <= hi) target = (uint8_t)v;
     }
   };
+  restoreRange("npVisualizerStyle",npVisualizerStyle,0,4);
+  restoreRange("npVisualizerSensitivity",npVisualizerSensitivity,0,100);
   restoreRange("scrollType",          scrollType,           0, 5);
   restoreRange("scrollTypeDate",      scrollTypeDate,       0, 5);
   restoreRange("scrollTypeTemp",      scrollTypeTemp,       0, 5);
@@ -14897,13 +15174,19 @@ void handleBackupRestore() {
 
   if (s.containsKey("mementoText")) {
     const char* v = s["mementoText"] | "";
-    strncpy(mementoBuf, v, sizeof(mementoBuf) - 1); mementoBuf[sizeof(mementoBuf) - 1] = '\0';
+    size_t len = strlen(v);
+    if (len >= sizeof(mementoBuf)) {
+      len = sizeof(mementoBuf) - 1;
+      while (len > 0 && (((uint8_t)v[len] & 0xc0) == 0x80)) --len;
+    }
+    memcpy(mementoBuf, v, len); mementoBuf[len] = '\0';
   }
   if (s.containsKey("canvasBmp")) {
     const char* v = s["canvasBmp"] | "";
     canvasBitmapFromHex(String(v));
   }
 
+  if (s.containsKey("evSndStartup")) { const char* v = s["evSndStartup"] | ""; if (strlen(v)) { strncpy(eventSoundStartup, v, sizeof(eventSoundStartup) - 1); eventSoundStartup[sizeof(eventSoundStartup) - 1] = '\0'; } }
   if (s.containsKey("evSndTile"))  { const char* v = s["evSndTile"]  | ""; if (strlen(v)) { strncpy(eventSoundTile,  v, sizeof(eventSoundTile)  - 1); eventSoundTile[sizeof(eventSoundTile) - 1]   = '\0'; } }
   if (s.containsKey("evSndWifi"))  { const char* v = s["evSndWifi"]  | ""; if (strlen(v)) { strncpy(eventSoundWifi,  v, sizeof(eventSoundWifi)  - 1); eventSoundWifi[sizeof(eventSoundWifi) - 1]   = '\0'; } }
   if (s.containsKey("evSndNotif")) { const char* v = s["evSndNotif"] | ""; if (strlen(v)) { strncpy(eventSoundNotif, v, sizeof(eventSoundNotif) - 1); eventSoundNotif[sizeof(eventSoundNotif) - 1] = '\0'; } }
@@ -14942,11 +15225,64 @@ void handleBackupRestore() {
   // they are finally judged against each other.
   applyTileHiddenMask();
 
+  settingsFrozen = false;
   saveSettings();
-
-  server.send(200, "application/json", "{\"ok\":true}");
+  settingsFrozen = true;
+  bool ok = !settingsDirty && settingsLastError == ESP_OK;
+  if (ok) {
+    bool finished = restoreJournalFinish();
+    server.send(finished ? 200 : 500, "application/json", finished
+      ? "{\"ok\":true}"
+      : "{\"ok\":false,\"err\":\"Starea restaurării va fi verificată la repornire\"}");
+  } else {
+    bool recovered = restoreJournalRecover();
+    server.send(500, "application/json", recovered
+      ? "{\"ok\":false,\"err\":\"Restaurarea a eșuat; setările anterioare au fost recuperate\"}"
+      : "{\"ok\":false,\"err\":\"Restaurarea a eșuat; recuperarea se va reîncerca la repornire\"}");
+  }
   delay(500);
   ESP.restart();
+}
+
+// Install the reviewed defaults only on an empty settings namespace. A marker
+// survives a power loss during installation so the next boot can retry; clocks
+// with existing user settings and no marker are never overwritten.
+static bool initializeFactoryDefaults() {
+  static const char* marker = "_factoryInit";
+  nvs_handle_t h;
+  uint8_t pending = 0;
+  bool retry = false;
+  esp_err_t opened = settingsNvsOpen("settings", NVS_READONLY, &h);
+  if (opened == ESP_OK) {
+    retry = nvs_get_u8(h, marker, &pending) == ESP_OK && pending == 1;
+    nvs_iterator_t it = nullptr;
+    esp_err_t found = nvs_entry_find_in_handle(h, NVS_TYPE_ANY, &it);
+    nvs_release_iterator(it);
+    nvs_close(h);
+    if (!retry && found == ESP_OK) return true;
+    if (!retry && found != ESP_ERR_NVS_NOT_FOUND) return false;
+  } else if (opened != ESP_ERR_NVS_NOT_FOUND) return false;
+  if (!retry) {
+    if (settingsNvsOpen("settings", NVS_READWRITE, &h) != ESP_OK) return false;
+    if (nvs_set_u8(h, marker, 1) != ESP_OK || nvs_commit(h) != ESP_OK) {
+      nvs_close(h);
+      return false;
+    }
+    nvs_close(h);
+  }
+
+  DynamicJsonDocument doc(8192);
+  if (deserializeJson(doc, FACTORY_SETTINGS_JSON) || !doc.is<JsonObjectConst>()) return false;
+  JsonObjectConst entries = doc.as<JsonObjectConst>();
+  for (JsonPairConst kv : entries)
+    if (!backupEntryValid(kv.key().c_str(), kv.value())) return false;
+  // The namespace is empty apart from our marker, or is an interrupted attempt.
+  if (!backupRestoreSpace("settings", entries, false)) return false;
+
+  if (settingsNvsOpen("settings", NVS_READWRITE, &h) != ESP_OK) return false;
+  bool ok = nvs_erase_key(h, marker) == ESP_OK && nvs_commit(h) == ESP_OK;
+  nvs_close(h);
+  return ok;
 }
 
 // FACTORY RESET
@@ -14956,22 +15292,52 @@ void handleBackupRestore() {
 // the box: no saved WiFi network -> setup() falls through to
 // startProvisionMode() on the next boot, and loadAuth()/loadSettings() will
 // re-populate their in-memory defaults from the (now empty) namespaces.
-static void eraseFactorySettings() {
-  const char* namespacesToWipe[] = { "settings", "wifi", "auth", "apcfg", "oobe" };
+static bool eraseFactorySettings() {
+  spResetting.store(true);
+  bool spotifyLocked = !spStorageMutex || xSemaphoreTake(spStorageMutex, pdMS_TO_TICKS(10000)) == pdTRUE;
+  if (!spotifyLocked) { spResetting.store(false); return false; }
+  const char* namespacesToWipe[] = { "settings", "wifi", "auth", "apcfg", "oobe", "session", "profiles", "spotify" };
   // The startup gesture runs on its own task while Wi-Fi is connecting. Do not
   // borrow the shared Preferences object that other startup code may be using.
   Preferences resetPrefs;
   saveSettingsCancel();
+  bool ok = true;
   for (size_t i = 0; i < sizeof(namespacesToWipe) / sizeof(namespacesToWipe[0]); i++) {
-    resetPrefs.begin(namespacesToWipe[i], false);
-    resetPrefs.clear();
+    if (!resetPrefs.begin(namespacesToWipe[i], false, settingsPartitionFor(namespacesToWipe[i]))) { ok = false; continue; }
+    if (!resetPrefs.clear()) ok = false;
     resetPrefs.end();
   }
+  if (settingsExtReady) {
+    // The archived migration sources can contain personal settings too.
+    const char* archivedSpaces[] = {"legacybak", "legacyprof"};
+    for (const char* name : archivedSpaces) {
+      nvs_handle_t archive = 0;
+      esp_err_t opened = nvs_open_from_partition(SETTINGS_EXT_LABEL, name, NVS_READONLY, &archive);
+      if (opened == ESP_ERR_NVS_NOT_FOUND) continue;
+      if (opened != ESP_OK) { ok = false; continue; }
+      nvs_close(archive);
+      if (nvs_open_from_partition(SETTINGS_EXT_LABEL, name, NVS_READWRITE, &archive) != ESP_OK) { ok = false; continue; }
+      if (nvs_erase_all(archive) != ESP_OK || nvs_commit(archive) != ESP_OK) ok = false;
+      nvs_close(archive);
+    }
+    const char* oldSpaces[] = {"settings", "profiles"};
+    for (const char* name : oldSpaces) {
+      if (!resetPrefs.begin(name, false)) { ok = false; continue; }
+      if (!resetPrefs.clear()) ok = false;
+      resetPrefs.end();
+    }
+  }
+  if (spStorageMutex) xSemaphoreGive(spStorageMutex);
+  if (!ok) spResetting.store(false);
+  return ok;
 }
 
 void handleFactoryReset() {
   if (!checkAuth()) return;
-  eraseFactorySettings();
+  if (!eraseFactorySettings()) {
+    server.send(500, "application/json", "{\"ok\":false,\"err\":\"Factory reset could not clear all settings\"}");
+    return;
+  }
   server.send(200, "application/json", "{\"ok\":true}");
   delay(500);
   ESP.restart();
@@ -14980,11 +15346,16 @@ void handleFactoryReset() {
 // MEMENTO HANDLER
 void handleMementoSett() {
   if (!checkAuth()) return;
+  if (!tileInManager(ITEM_MEMENTO)) { server.send(409, "text/plain", "Reminder tile is not in the manager"); return; }
   if (server.hasArg("text")) {
     String txt = server.arg("text");
     txt.trim();
 
-    if (txt.length() > 120) txt = txt.substring(0, 120);
+    // Reject oversized UTF-8 instead of cutting a multibyte character in half.
+    if (txt.length() > 120) {
+      server.send(400, "text/plain", "Reminder text exceeds 120 UTF-8 bytes");
+      return;
+    }
     txt.toCharArray(mementoBuf, sizeof(mementoBuf));
     saveSettingsDeferred();
 
@@ -14999,6 +15370,7 @@ void handleMementoSett() {
 
 void handleCanvasSett() {
   if (!checkAuth()) return;
+  if (tileHiddenMask & (1u << ITEM_CANVAS)) { server.send(409, "text/plain", "Canvas tile is not present"); return; }
   if (!server.hasArg("bmp")) {
     server.send(400, "text/plain", "Lipseste bmp");
     return;
@@ -15015,7 +15387,7 @@ void handleCanvasSett() {
 
 void handleWeatherSett() {
   if (!checkAuth()) return;
-  bool changed = false;
+  bool changed = false, fetchChanged = false;
   if (server.hasArg("apikey")) {
     String k = server.arg("apikey");
     k.trim();
@@ -15030,7 +15402,7 @@ void handleWeatherSett() {
       // the tile waits for the new answer instead of showing it.
       if (strcmp(k.c_str(), weatherApiKey) != 0) weatherValid = false;
       k.toCharArray(weatherApiKey, sizeof(weatherApiKey));
-      changed = true;
+      changed = true; fetchChanged = true;
     }
   }
   if (server.hasArg("lat") && server.hasArg("lon") && server.hasArg("name")) {
@@ -15039,7 +15411,7 @@ void handleWeatherSett() {
     weatherLat = lat;
     weatherLon = lon;
     server.arg("name").toCharArray(weatherCity, sizeof(weatherCity));
-    changed = true;
+    changed = true; fetchChanged = true;
   }
   if (server.hasArg("preset")) {
     int p = server.arg("preset").toInt();
@@ -15053,11 +15425,12 @@ void handleWeatherSett() {
   }
   if (changed) {
     saveSettingsDeferred();
-    lastWeatherFetch = 0;
+    if (fetchChanged) markWeatherSyncNeeded();
     // Whatever was wrong was wrong with the old key or place.
     weatherErr   = API_ERR_NONE;
     weatherFails = 0;
   }
+  server.sendHeader("X-Weather-Revision", String(weatherConfigRevision));
   server.send(200, "text/plain", "OK");
 }
 
@@ -15078,45 +15451,85 @@ String urlEncode(const String& s) {
   return enc;
 }
 
-void handleWeatherSearch() {
-  if (!checkAuth()) return;
-  if (!server.hasArg("q")) {
-    server.send(400, "text/plain", "Lipseste parametrul q");
-    return;
-  }
-  String q   = server.arg("q");
-  String key = server.arg("key");
+// Weather lookup runs outside the HTTP task. At most one lookup is active;
+// new requests can poll without preventing settings and live data from arriving.
+struct WeatherSearchJob {
+  String query, key, response;
+  int status = 503;
+  uint32_t finishedAt = 0;
+  volatile bool done = false;
+};
+static WeatherSearchJob* weatherSearchJob = nullptr; // HTTP task owns the pointer.
 
-  if (key.length() == 0 && strlen(weatherApiKey) > 0) {
-    key = String(weatherApiKey);
-  }
-  if (key.length() == 0) {
-    server.send(400, "text/plain", "Lipseste cheia API");
-    return;
-  }
-  if (WiFi.status() != WL_CONNECTED) {
-    server.send(503, "text/plain", "No WiFi");
-    return;
-  }
-  String url = "http://api.openweathermap.org/geo/1.0/direct?q=" +
-               urlEncode(q) + "&limit=5&appid=" + urlEncode(key);
-  Serial.println("[WxSearch] q=" + q + " keyLen=" + String(key.length()));
+static void serviceWeatherSearchCleanup() {
+  if (!weatherSearchJob || !weatherSearchJob->done) return;
+  __sync_synchronize();
+  if ((uint32_t)(millis() - weatherSearchJob->finishedAt) < 30000) return;
+  delete weatherSearchJob;
+  weatherSearchJob = nullptr;
+}
+
+static void weatherSearchTask(void* arg) {
+  WeatherSearchJob* job = static_cast<WeatherSearchJob*>(arg);
+  {
+  String url = "https://api.openweathermap.org/geo/1.0/direct?q=" +
+               urlEncode(job->query) + "&limit=5&appid=" + urlEncode(job->key);
+  WiFiClientSecure tls;
+  tls.setCACert(OPENWEATHER_CA_PEM);
   HTTPClient http;
-  http.begin(url);
+  http.begin(tls, url);
   http.setTimeout(8000);
   int code = http.GET();
-  Serial.println("[WxSearch] HTTP code: " + String(code));
-  if (code == 200) {
-    String body = http.getString();
-    server.send(200, "application/json", body);
-  } else if (code == 401) {
-    server.send(401, "text/plain", "Cheie API invalida");
-  } else if (code <= 0) {
-    server.send(503, "text/plain", "Eroare retea: " + String(code));
-  } else {
-    server.send(502, "text/plain", "OWM error " + String(code));
-  }
+  if (code == 200) { job->status = 200; job->response = http.getString(); }
+  else if (code == 401) { job->status = 401; job->response = "Cheie API invalida"; }
+  else if (code <= 0) { job->status = 503; job->response = "Eroare retea: " + String(code); }
+  else { job->status = 502; job->response = "OWM error " + String(code); }
   http.end();
+  }
+  weatherSearchNetworkBusy.store(false);
+  job->finishedAt = millis();
+  __sync_synchronize();
+  job->done = true;
+  vTaskDelete(nullptr);
+}
+
+void handleWeatherSearch() {
+  if (!checkAuth()) return;
+  if (!server.hasArg("q")) { server.send(400, "text/plain", "Lipseste parametrul q"); return; }
+  String q = server.arg("q"), key = server.arg("key");
+  if (key.length() == 0 && strlen(weatherApiKey) > 0) key = String(weatherApiKey);
+  if (!key.length()) { server.send(400, "text/plain", "Lipseste cheia API"); return; }
+  if (q.length() > 160 || key.length() > 160) { server.send(400, "text/plain", "Cerere prea lunga"); return; }
+  if (weatherSearchJob) {
+    if (!weatherSearchJob->done) { server.send(503, "text/plain", "PENDING"); return; }
+    __sync_synchronize();
+    bool match = weatherSearchJob->query == q && weatherSearchJob->key == key;
+    if (match) {
+      server.send(weatherSearchJob->status, weatherSearchJob->status == 200 ? "application/json" : "text/plain", weatherSearchJob->response);
+      delete weatherSearchJob;
+      weatherSearchJob = nullptr;
+      return;
+    }
+    delete weatherSearchJob;
+    weatherSearchJob = nullptr;
+  }
+  if (WiFi.status() != WL_CONNECTED) { server.send(503, "text/plain", "No WiFi"); return; }
+  if (!TIME_LOOKS_VALID(time(nullptr))) { server.send(503, "text/plain", "Clock time not synchronized; HTTPS certificate cannot be verified"); return; }
+  // Avoid two TLS handshakes competing for heap with a background fetch.
+  if (backgroundFetchInFlight) { server.send(503, "text/plain", "PENDING"); return; }
+  weatherSearchJob = new (std::nothrow) WeatherSearchJob();
+  if (!weatherSearchJob) { server.send(503, "text/plain", "Memorie insuficienta"); return; }
+  weatherSearchJob->query = q;
+  weatherSearchJob->key = key;
+  weatherSearchNetworkBusy.store(true);
+  if (xTaskCreatePinnedToCore(weatherSearchTask, "wxSearch", 12288, weatherSearchJob, 1, nullptr, 0) != pdPASS) {
+    weatherSearchNetworkBusy.store(false);
+    delete weatherSearchJob;
+    weatherSearchJob = nullptr;
+    server.send(503, "text/plain", "Cautarea nu a putut fi pornita");
+    return;
+  }
+  server.send(503, "text/plain", "PENDING");
 }
 
 void handleWxLang() {
@@ -15127,7 +15540,7 @@ void handleWxLang() {
     if (l.length() >= 2 && l.length() <= 7) {
       l.toCharArray(weatherLang, sizeof(weatherLang));
       saveSettingsDeferred();
-      lastWeatherFetch = 0;
+      markWeatherSyncNeeded();
       server.send(200, "text/plain", "OK");
       return;
     }
@@ -15137,15 +15550,19 @@ void handleWxLang() {
 
 void handleWeatherState() {
   if (!checkAuth()) return;
-  String json = "{\"valid\":" + String(weatherValid ? "true" : "false") +
-                ",\"city\":\"" + String(weatherCity) + "\"" +
+  const char* sync = !weatherSyncStarted ? "idle" : weatherSyncPending ?
+    (!weatherApiKey[0] || !weatherCity[0] ? "missing" : WiFi.status() != WL_CONNECTED ? "offline" :
+     !TIME_LOOKS_VALID(time(nullptr)) ? "clock" : "pending") : weatherSyncError ? "error" : "success";
+  String json = "{\"sync\":\"" + String(sync) + "\",\"syncRevision\":" + String(weatherConfigRevision) + ",\"syncError\":" + String(weatherSyncError) +
+                ",\"valid\":" + String(weatherValid ? "true" : "false") +
+                ",\"city\":\"" + jsonEscape(String(weatherCity)) + "\"" +
                 ",\"lat\":" + String(weatherLat, 4) +
                 ",\"lon\":" + String(weatherLon, 4) +
                 ",\"hasKey\":" + String(strlen(weatherApiKey) > 0 ? "true" : "false") + ",\"keyLen\":" + String(strlen(weatherApiKey)) +
                 ",\"lang\":\"" + String(weatherLang) + "\"" +
                 ",\"temp\":" + String(weatherTempC, 1) +
                 ",\"humidity\":" + String(weatherHumidity) +
-                ",\"desc\":\"" + String(weatherDesc) + "\"}";
+                ",\"desc\":\"" + jsonEscape(String(weatherDesc)) + "\"}";
   server.send(200, "application/json", json);
 }
 
@@ -15263,6 +15680,7 @@ static bool nowPlayingOnScreen() {
 
 void handleNowPlaying() {
   if (!checkAuth()) return;
+  if (npSourceMode != 0) { server.send(200, "text/plain", "IGNORED"); return; }
 
   // Playback stopped, said as it happens rather than left to the timeout. It is
   // the one thing arriving here that is not a reason to light the panel, so
@@ -15340,6 +15758,7 @@ void handleNpState() {
   const bool batteryValid = hasBattery && batteryPct >= 0 && batteryUpdated != 0 && millis() - batteryUpdated < BATTERY_STATUS_TIMEOUT_MS;
   String json = "{\"active\":" + String(nowPlayingActive ? "true" : "false") +
                 ",\"text\":\"" + jsonEscape(String(nowPlayingBuf)) + "\"" +
+                ",\"npVisualizer\":" + String(npVisualizer?"true":"false") + ",\"npVisualizerStyle\":" + String(npVisualizerStyle) + ",\"npVisualizerSensitivity\":" + String(npVisualizerSensitivity) +
                 ",\"npmode\":" + String(npDisplayMode) +
                 ",\"hourformat\":" + String(hourFormat) +
                 ",\"dateformat\":" + String(dateFormat) +
@@ -15376,6 +15795,31 @@ void handleScreensaverSett() {
     server.send(400, "text/plain", "Lipseste anim");
   }
 }
+
+void handleNpVisualizerState(){
+ if(!checkAuth())return;
+ server.send(200,"application/json",String("{\"enabled\":")+(npSpectrumActive()?"true":"false")+",\"style\":"+String(npVisualizerStyle)+",\"active\":"+(npSpectrumActive()&&nowPlayingActive&&!npIsPaused&&nowPlayingOnScreen()?"true":"false")+"}");
+}
+void handleNpVisualizer(){
+ if(!checkAuth())return;
+ int sensitivity=server.hasArg("sensitivity")?server.arg("sensitivity").toInt():npVisualizerSensitivity;
+ if(sensitivity<0||sensitivity>100){server.send(400,"text/plain","Invalid sensitivity");return;}
+ int style=server.hasArg("style")?server.arg("style").toInt():npVisualizerStyle;
+ if(style<0||style>4){server.send(400,"text/plain","Invalid style");return;}
+ if(server.hasArg("enabled"))npVisualizer=server.arg("enabled")=="1";
+ npVisualizerSensitivity=sensitivity;npVisualizerStyle=style;if(npVisualizer)hideIconNowPlaying=false;
+ saveSettingsDeferred();requestDisplayOp(DISPLAY_OP_REFRESH_VISIBLE);server.send(200,"text/plain","OK");
+}
+void handleNpLevels(){
+ if(!checkAuth())return;
+ if(npSourceMode != 0){server.send(200,"text/plain","IGNORED");return;}
+ String hex=server.arg("levels");uint8_t values[8];
+ if(hex.length()!=16){server.send(400,"text/plain","Invalid levels");return;}
+ for(int i=0;i<8;i++){int a=toupper(hex[i*2]),b=toupper(hex[i*2+1]);a=a>='0'&&a<='9'?a-'0':a>='A'&&a<='F'?a-'A'+10:-1;b=b>='0'&&b<='9'?b-'0':b>='A'&&b<='F'?b-'A'+10:-1;if(a<0||b<0){server.send(400,"text/plain","Invalid levels");return;}values[i]=(a<<4)|b;}
+ portENTER_CRITICAL(&npAudioMux);memcpy(npAudioLevels,values,8);npAudioAt=millis();portEXIT_CRITICAL(&npAudioMux);
+ server.send(200,"text/plain","OK");
+}
+#include "spotify_runtime.h"
 
 void handleNpMode() {
   if (!checkAuth()) return;
@@ -15474,6 +15918,67 @@ void handleCountdownOpt() {
   server.send(200, "application/json", j);
 }
 
+// The four fixed IDs are shared with Octoglow Connect. Reject malformed values
+// instead of silently routing a disabled category into the default category.
+static int notifCategoryId(const String& id) {
+  if (id == "other" || id.length() == 0) return 0;
+  if (id == "social") return 1;
+  if (id == "games") return 2;
+  if (id == "system") return 3;
+  return -1;
+}
+
+static const char* const notifCategories[] = {"other", "social", "games", "system"};
+static bool notifSoundValid(const String& v) {
+  static const char* const sounds[] = {"", "none", "soft", "calm", "loud", "urgent", "double", "triple", "chime", "bell", "doorbell", "xylophone", "harp", "marimba", "crystal", "wave", "lullaby", "pingpong", "sos", "siren", "klaxon", "laser", "robot", "fanfare", "powerdown", "powerup", "heartbeat", "scifi", "arcade", "zen", "bubble", "whistle", "glass", "musicbox", "kalimba", "dingdong", "droplet", "success", "softping", "aurora", "harmony", "twinkle", "boldalert"};
+  for (const char* sound : sounds) if (v == sound) return true;
+  return false;
+}
+
+static void handleNotifCategories() {
+  if (!checkAuth()) return;
+  if (server.method() == HTTP_POST) {
+    int category = server.hasArg("category") ? notifCategoryId(server.arg("category")) : -1;
+    bool categoryChange = server.hasArg("enabled") || server.hasArg("icon") || server.hasArg("sound");
+    if (categoryChange && category < 0) { server.send(400, "text/plain", "Invalid category"); return; }
+    String enabled = server.arg("enabled"), grouping = server.arg("group");
+    if ((server.hasArg("enabled") && enabled != "0" && enabled != "1") ||
+        (server.hasArg("group") && grouping != "0" && grouping != "1")) {
+      server.send(400, "text/plain", "Invalid toggle"); return;
+    }
+    long icon = 0;
+    if (server.hasArg("icon")) {
+      String value = server.arg("icon");
+      if (!value.length() || value.length() > 3) { server.send(400, "text/plain", "Invalid icon"); return; }
+      for (char c : value) if (c < '0' || c > '9') { server.send(400, "text/plain", "Invalid icon"); return; }
+      icon = value.toInt();
+      if (icon > ICON_CATALOG_COUNT) { server.send(400, "text/plain", "Invalid icon"); return; }
+    }
+    if (server.hasArg("sound") && !notifSoundValid(server.arg("sound"))) {
+      server.send(400, "text/plain", "Invalid sound"); return;
+    }
+    if (server.hasArg("enabled")) {
+      if (enabled == "1") notifCategoryMask |= (1u << category);
+      else notifCategoryMask &= ~(1u << category);
+    }
+    if (server.hasArg("group")) notifGroupSources = grouping == "1";
+    if (server.hasArg("icon")) notifCategoryIcon[category] = (uint8_t)icon;
+    if (server.hasArg("sound")) server.arg("sound").toCharArray(notifCategorySound[category], sizeof(notifCategorySound[category]));
+    saveSettingsDeferred();
+  }
+  StaticJsonDocument<768> doc;
+  doc["group"] = notifGroupSources;
+  JsonArray categories = doc.createNestedArray("categories");
+  for (int i = 0; i < 4; ++i) {
+    JsonObject c = categories.createNestedObject();
+    c["id"] = notifCategories[i]; c["enabled"] = (notifCategoryMask & (1u << i)) != 0;
+    c["icon"] = notifCategoryIcon[i]; c["sound"] = notifCategorySound[i];
+  }
+  String out; serializeJson(doc, out); server.send(200, "application/json", out);
+}
+
+#include "profiles.h"
+
 // NOTIFICATION HANDLERS
 
 void handleNotification() {
@@ -15484,7 +15989,13 @@ void handleNotification() {
     return;
   }
 
-  if (higherPriorityTileActive(PRIORITY_ID_NOTIF)) {
+  const int category = notifCategoryId(server.arg("category"));
+  if (category < 0) { server.send(400, "text/plain", "Invalid category"); return; }
+  if (!(notifCategoryMask & (1u << category))) { server.send(200, "text/plain", "DISABLED"); return; }
+  const uint8_t* categoryIcon = notifCategoryIcon[category] ? resolveTileIcon(notifCategoryIcon[category], notifIcon) : nullptr;
+  const char* categorySound = notifCategorySound[category][0] ? notifCategorySound[category] : eventSoundNotif;
+  bool blocked = higherPriorityTileActive(PRIORITY_ID_NOTIF);
+  if (blocked && !notifActive) {
     server.send(200, "text/plain", "SUPPRESSED");
     return;
   }
@@ -15497,12 +16008,28 @@ void handleNotification() {
     }
 
     if (txt.length() > 200) {
-      txt = txt.substring(0, 200) + "...";
+      // Never split a UTF-8 code point when reserving room for the ellipsis.
+      size_t end = 200;
+      while (end > 0 && (((uint8_t)txt[end] & 0xc0) == 0x80)) --end;
+      txt = txt.substring(0, end) + "...";
     }
+    if (notifActive) {
+      if (!priorityRecentMode && (blocked || !webAccessAlertActive)) {
+        if (!alertQueue(txt.c_str(), categoryIcon, false, ++prioritySequence)) {
+          server.send(503, "text/plain", "Notification queue is full"); return;
+        }
+        nbPlayPreset(categorySound, BZ_CAT_NOTIF);
+        server.send(200, "text/plain", "QUEUED"); return;
+      }
+      if (!alertQueueCurrent()) { server.send(503, "text/plain", "Notification queue is full"); return; }
+    }
+    effectivePriorityOrder();
     txt.toCharArray(notifBuf, sizeof(notifBuf));
+    webAccessAlertActive = false; notifIconOverride = categoryIcon;
     notifActive = true;
+    priorityMarkArrival(PRIORITY_ID_NOTIF);
     requestDisplayOp(DISPLAY_OP_START_NOTIF);
-    nbPlayPreset(eventSoundNotif, BZ_CAT_NOTIF);
+    nbPlayPreset(categorySound, BZ_CAT_NOTIF);
     server.send(200, "text/plain", "OK");
   } else {
     server.send(400, "text/plain", "Lipseste text");
@@ -15610,7 +16137,7 @@ void handleNotifToggle() {
   if (!checkAuth()) return;
   if (server.hasArg("enabled")) {
     notifEnabled = (server.arg("enabled") == "1");
-    if (!notifEnabled && notifActive) {
+    if (!notifEnabled && notifActive && !webAccessAlertActive) {
 
       notifActive = false;
       notifIconOverride = nullptr;
@@ -16416,6 +16943,8 @@ void handleAbState() {
   json += abTileWanted() ? "true" : "false";
   json += ",\"volumeAdaptiveIcon\":";
   json += volumeAdaptiveIcon ? "true" : "false";
+  json += ",\"volumeDuration\":";
+  json += volumeDurationSec;
   json += ",\"gameFpsEnabled\":";
   json += gameFpsEnabled ? "true" : "false";
   json += ",\"volumeEnabled\":";
@@ -16464,6 +16993,12 @@ void handleVolumeToggle() {
   volumeReceived = false;
   portEXIT_CRITICAL(&volumeMux);
   saveSettingsDeferred();
+  // These infrequent edits must survive an immediate reboot after success.
+  saveSettingsFlush();
+  if (settingsDirty) {
+    server.send(503, "text/plain", "Settings could not be saved; retry");
+    return;
+  }
   server.send(200, "text/plain", "OK");
 }
 
@@ -17060,6 +17595,8 @@ static void registerRoutes() {
   server.on("/oobefinish", HTTP_POST, handleOobeFinish);
   server.on("/settings",   HTTP_POST, handleSettings);
   server.on("/backup",     HTTP_GET,  handleBackupExport);
+  server.on("/backupcapabilities", HTTP_GET, handleBackupCapabilities);
+  server.on("/storagehealth", HTTP_GET, handleStorageHealth);
   server.on("/restorebackup", HTTP_POST, handleBackupRestore);
   server.on("/factoryreset", HTTP_POST, handleFactoryReset);
   server.on("/brightness",  HTTP_POST, handleBrightness);
@@ -17073,8 +17610,15 @@ static void registerRoutes() {
   server.on("/tilehidden", HTTP_POST, handleTileHidden);
   server.on("/socialsett", HTTP_POST, handleSocialSett);
   server.on("/socialkey",  HTTP_GET,  handleSocialKey);
+  server.on("/spotify/state", HTTP_GET, handleSpotifyState);
+  server.on("/spotify/settings", HTTP_POST, handleSpotifySettings);
+  server.on("/spotify/authorize", HTTP_POST, handleSpotifyAuthorize);
+  server.on("/spotify/callback", HTTP_POST, handleSpotifyCallback);
   server.on("/nowplaying", HTTP_POST, handleNowPlaying);
   server.on("/npstate",    HTTP_GET,  handleNpState);
+  server.on("/npvisualizerstate",HTTP_GET,handleNpVisualizerState);
+  server.on("/npvisualizer",HTTP_POST,handleNpVisualizer);
+  server.on("/nplevels",HTTP_POST,handleNpLevels);
   server.on("/npmode",     HTTP_POST, handleNpMode);
   server.on("/screensaversett", HTTP_POST, handleScreensaverSett);
   server.on("/tempunit",   HTTP_POST, handleTempUnit);
@@ -17090,7 +17634,11 @@ static void registerRoutes() {
   server.on("/wxlang",       HTTP_POST, handleWxLang);
   server.on("/currencysett",  HTTP_POST, handleCurrencySett);
   server.on("/currencystate", HTTP_GET,  handleCurrencyState);
+  server.on("/profiles", HTTP_GET, handleProfiles);
+  server.on("/profiles", HTTP_POST, handleProfiles);
   server.on("/notification", HTTP_POST, handleNotification);
+  server.on("/notifcategories", HTTP_GET, handleNotifCategories);
+  server.on("/notifcategories", HTTP_POST, handleNotifCategories);
   server.on("/batterystatus", HTTP_POST, handleBatteryStatus);
   server.on("/lowbatterytoggle", HTTP_POST, handleLowBatteryToggle);
   server.on("/notiftoggle",  HTTP_POST, handleNotifToggle);
@@ -17337,7 +17885,7 @@ void handleApState() {
   struct tm lt;
   char nowBuf[24] = "";
   if (readLocalTime(lt)) strftime(nowBuf, sizeof(nowBuf), "%Y-%m-%dT%H:%M:%S", &lt);
-  String json = "{\"ssid\":\"" + ssid + "\"" +
+  String json = "{\"ssid\":\"" + jsonEscape(ssid) + "\"" +
                 ",\"hasPass\":" + String(pass.length() > 0 ? "true" : "false") +
                 ",\"passLen\":" + String(pass.length()) +
                 ",\"netTime\":" + String(netTimeSync ? "true" : "false") +
@@ -17349,7 +17897,7 @@ void handleApState() {
 
 void handleApPass() {
   if (!checkAuth()) return;
-  String json = "{\"pass\":\"" + getApPass() + "\"}";
+  String json = "{\"pass\":\"" + jsonEscape(getApPass()) + "\"}";
   server.send(200, "application/json", json);
 }
 
@@ -17433,24 +17981,37 @@ void handleApSett() {
     server.send(400, "application/json", "{\"ok\":false,\"err\":\"SSID prea lung (max 32 caractere)\"}");
     return;
   }
+  // The setup UI accepts portable printable ASCII, at most 32 bytes.
+  for (size_t i = 0; i < newSsid.length(); ++i) {
+    const uint8_t c = (uint8_t)newSsid[i];
+    if (c < 0x20 || c > 0x7e) {
+      server.send(400, "application/json", "{\"ok\":false,\"err\":\"Use 1-32 printable ASCII characters; emoji are not supported\"}");
+      return;
+    }
+  }
   String newPass = server.hasArg("pass") ? server.arg("pass") : getApPass();
-  if (newPass.length() > 0 && newPass.length() < 8) {
-    server.send(400, "application/json", "{\"ok\":false,\"err\":\"Parola trebuie sa aiba minim 8 caractere (sau lasata goala)\"}");
+  if (newPass.length() > 63 || (newPass.length() > 0 && newPass.length() < 8)) {
+    server.send(400, "application/json", "{\"ok\":false,\"err\":\"Parola trebuie sa aiba intre 8 si 63 caractere (sau lasata goala)\"}");
     return;
   }
-  prefs.begin("apcfg", false);
-  prefs.putString("ssid", newSsid);
+  nvs_handle_t apStore;
+  if (nvs_open("apcfg", NVS_READWRITE, &apStore) != ESP_OK) {
+    server.send(500, "application/json", "{\"ok\":false,\"err\":\"AP settings could not be saved\"}");
+    return;
+  }
+  bool saved = nvs_set_str(apStore, "ssid", newSsid.c_str()) == ESP_OK;
+  saved = (nvs_set_str(apStore, "pass", newPass.c_str()) == ESP_OK) && saved;
+  saved = (nvs_commit(apStore) == ESP_OK) && saved;
+  nvs_close(apStore);
+  if (!saved) {
+    server.send(500, "application/json", "{\"ok\":false,\"err\":\"AP settings could not be saved completely\"}");
+    return;
+  }
   gApSsidCached = newSsid;
   gApSsidLoaded = true;
-  prefs.putString("pass", newPass);
-  prefs.end();
-
-  if (provisionMode) {
-    WiFi.softAPdisconnect(true);
-    delay(150);
-    WiFi.softAP(newSsid.c_str(), newPass.length() > 0 ? newPass.c_str() : "");
-  }
   server.send(200, "application/json", "{\"ok\":true}");
+  // Restart the access point after the HTTP response has left the socket.
+  if (provisionMode) pendingModeSwitch = 1;
 }
 
 void stopProvisionMode() {
@@ -17487,7 +18048,7 @@ bool connectToWiFi(const char* ssid, const char* pass) {
   WiFi.setHostname(gHostName);
   WiFi.mode(WIFI_STA);
   WiFi.setAutoReconnect(false);
-  WiFi.disconnect(false, true);
+  WiFi.disconnect(false, false);
   WiFi.begin(ssid, pass);
   // Hold the Wi-Fi logo for the first slice of the wait, then hand over to the
   // spinner, which runs for as long as the connection actually takes.
@@ -17499,6 +18060,9 @@ bool connectToWiFi(const char* ssid, const char* pass) {
     Serial.print("."); attempts++;
   }
   if (WiFi.status() == WL_CONNECTED) {
+    // Reconnection is scheduled by wifiFallbackRetryTick at the chosen interval.
+    WiFi.setAutoReconnect(false);
+    wifiFallbackRetry = false;
     Serial.println("\nConectat! IP: " + WiFi.localIP().toString());
 
     registerRoutes();
@@ -17635,9 +18199,14 @@ static void startupFactoryResetTask(void*) {
       while (digitalRead(TOUCH_PIN) == HIGH) {
         if (millis() - holdStartMs >= 5000UL) {
           Serial.println("Factory reset requested by startup touch hold");
-          eraseFactorySettings();
-          delay(100);
-          ESP.restart();
+          if (eraseFactorySettings()) {
+            delay(100);
+            ESP.restart();
+          }
+          Serial.println("Factory reset failed to clear all settings");
+          startupTouchGuard.store(false);
+          vTaskDelete(nullptr);
+          return;
         }
         vTaskDelay(pdMS_TO_TICKS(20));
       }
@@ -17787,6 +18356,23 @@ void setup() {
   // Before anything is powered up: a wake from Power Off that was not a
   // deliberate hold goes straight back to sleep.
   powerOnHoldGate();
+  // A transaction prepared on older single-partition storage must be rolled
+  // back before migration can copy anything into extended storage.
+  if (!restoreJournalRecover()) {
+    Serial.println("Legacy restore recovery required; refusing partial settings");
+    while (true) delay(1000);
+  }
+  SettingsStorageInit storageInit = initializeExtendedSettings();
+  if (storageInit == SettingsStorageInit::RecoveryRequired) {
+    Serial.println("Extended settings unavailable; recovery is required");
+    while (true) delay(1000);
+  }
+  if (storageInit == SettingsStorageInit::Ready && !restoreJournalRecover()) {
+    Serial.println("Restore recovery required; refusing to load partial settings");
+    while (true) delay(1000);
+  }
+  if (storageInit == SettingsStorageInit::Ready && !settingsReclaimLegacyCopies())
+    Serial.println("Could not reclaim the old settings copies; will retry after reboot");
   loadAuth();
   loadOobeState();
   netIdentityInit();
@@ -17811,7 +18397,18 @@ void setup() {
     tempSampleTick();
     pressureSampleTick();
   }
+  if (!initializeFactoryDefaults()) {
+    // Do not let a partially installed profile become editable; that could
+    // otherwise overwrite new user choices on the next automatic retry.
+    Serial.println("Factory defaults could not be installed; restarting to retry");
+    delay(1500);
+    ESP.restart();
+    return;
+  }
   loadSettings();
+  spLoadPrivate();
+  // Play once after the saved buzzer settings are loaded, before network setup.
+  nbPlayPreset(eventSoundStartup, BZ_CAT_AUTO);
   // Before WiFi, so the fallback is in place even when the board never leaves
   // provisioning mode and connectToWiFi() is never reached.
   if (!netTimeSync) seedManualClock();
@@ -17831,7 +18428,10 @@ void setup() {
   if (!oobeComplete || defaultStartMode == START_MODE_AP) {
     startProvisionMode();
   } else if (savedSSID.length() > 0) {
-    if (!connectToWiFi(savedSSID.c_str(), savedPass.c_str())) startProvisionMode();
+    if (!connectToWiFi(savedSSID.c_str(), savedPass.c_str())) {
+      wifiFallbackRetry = true;
+      startProvisionMode();
+    }
   } else {
     startProvisionMode();
   }
@@ -17898,6 +18498,8 @@ static void doPendingModeSwitch() {
   uint8_t m = pendingModeSwitch;
   pendingModeSwitch = 0;
   if (m == 1) {
+    wifiFallbackRetry = false;
+    wifiJoinAutomatic = false;
     wifiJoinState = WIFI_JOIN_IDLE;
     wifiJoinPass = "";
     wifiJoinPreviousPass = "";
@@ -17912,11 +18514,53 @@ static void doPendingModeSwitch() {
     if (provisionMode) stopProvisionMode();
     if (!connectToWiFi(s.c_str(), p.c_str())) {
       // Failed credentials must not strand the user off-network.
+      wifiFallbackRetry = s.length() > 0 && defaultStartMode == START_MODE_WIFI;
       startProvisionMode();
     }
     wifiJoinPass = "";
+    wifiJoinAutomatic = false;
     wifiJoinState = WIFI_JOIN_IDLE;
   }
+}
+
+// Keep the fallback AP available, but retry a previously saved network without
+// requiring a power cycle when the router comes online later than the clock.
+static void wifiFallbackRetryTick() {
+  static unsigned long lastAttempt = 0;
+  static bool stationWasConnected = false;
+  static unsigned long disconnectedAt = 0;
+  unsigned long now = millis();
+  if (!wifiAutoRetry || !oobeComplete || wifiJoinBusy() || pendingModeSwitch) {
+    stationWasConnected = false;
+    disconnectedAt = now;
+    return;
+  }
+  if (!provisionMode) {
+    if (WiFi.status() == WL_CONNECTED) {
+      stationWasConnected = true;
+      disconnectedAt = now;
+      return;
+    }
+    if (stationWasConnected) { stationWasConnected = false; disconnectedAt = now; }
+    if (now - disconnectedAt >= (unsigned long)wifiRetrySec * 1000UL) {
+      disconnectedAt = now;
+      WiFi.reconnect();
+    }
+    return;
+  }
+  stationWasConnected = false;
+  if (!wifiFallbackRetry || defaultStartMode != START_MODE_WIFI ||
+      wifiJoinState == WIFI_JOIN_OK || WiFi.softAPgetStationNum() > 0) return;
+  if (now - lastAttempt < (unsigned long)wifiRetrySec * 1000UL) return;
+  lastAttempt = now;
+  if (!prefs.begin("wifi", true)) return;
+  String ssid = prefs.getString("ssid", "");
+  String pass = prefs.getString("pass", "");
+  prefs.end();
+  if (!ssid.length()) { wifiFallbackRetry = false; return; }
+  wifiJoinSsid = ssid; wifiJoinPass = pass;
+  wifiJoinOobe = false; wifiJoinFromStation = false; wifiJoinAutomatic = true;
+  wifiJoinError = ""; wifiJoinState = WIFI_JOIN_START;
 }
 
 // The work that has to go on whatever the panel is showing. Called from the top
@@ -17938,7 +18582,7 @@ static void loopHousekeeping() {
   // 8 KB task. The poll calls stay unconditional so a fetch already in flight
   // when the tile was removed still gets collected instead of leaking its flag.
   if ((lastWeatherFetch == 0 || nowMs - lastWeatherFetch >= WEATHER_FETCH_INTERVAL_MS) &&
-      (tileInManager(ITEM_WEATHER) || (tileInManager(ITEM_HOURWEEK) && hwSkin == HW_SKIN_COMPACT && hwContent == HW_CONTENT_WEATHER)) &&
+      (weatherSyncPending || tileInManager(ITEM_WEATHER) || (tileInManager(ITEM_HOURWEEK) && hwSkin == HW_SKIN_COMPACT && hwContent == HW_CONTENT_WEATHER)) &&
       strlen(weatherApiKey) > 0) {
     weatherFetch();
   }
@@ -17966,7 +18610,7 @@ static void displayLoopTick() {
   handleTouch();
   // Do not retune the radio while handleClient() is still sending the reply
   // that started the join. This is the same guard used for mode switches.
-  if (!backgroundServiceActive) wifiJoinTick();
+  if (!backgroundServiceActive) { wifiJoinTick(); wifiFallbackRetryTick(); }
 
   if (pendingModeSwitch && !backgroundServiceActive) {
     doPendingModeSwitch();
@@ -17995,6 +18639,9 @@ static void displayLoopTick() {
   // at the next power cut, the dim schedule stopped being applied, and the
   // sensor, weather and currency readings stopped refreshing.
   loopHousekeeping();
+  if(npSpectrumActive()&&!hideIconNowPlaying&&nowPlayingActive&&nowPlayingOnScreen()&&!tileLoopNowSuspended){
+    static uint32_t lastSpectrum=0;if(millis()-lastSpectrum>=33){lastSpectrum=millis();const uint8_t* rows=npSpectrumIcon();mx.update(MD_MAX72XX::OFF);for(int x=0;x<8;x++){uint8_t col=0;for(int y=0;y<8;y++)if(rows[y]&(0x80>>x))col|=1<<y;mx.setColumn(31-x,col);}mxCommit();}
+  }
 
   if (tileLoopNowSuspended) {
     // The access point badge is not a tile, so nothing in the manager is live.
@@ -18030,7 +18677,10 @@ static void displayLoopTick() {
     wifiWasConnected = wifiNowConnected;
   }
 
-  if (nowPlayingActive && (npStopRequested || millis() - lastNowPlayingMs > NOW_PLAYING_TIMEOUT_MS)) {
+  // Spotify is polled over the network and can briefly be delayed by another
+  // HTTPS fetch; its explicit paused response still stops the tile immediately.
+  const uint32_t npTimeoutMs = npSourceMode == 1 ? 60000UL : NOW_PLAYING_TIMEOUT_MS;
+  if (nowPlayingActive && (npStopRequested || millis() - lastNowPlayingMs > npTimeoutMs)) {
     npStopRequested = false;
     nowPlayingActive = false;
     npIsPaused = false;
@@ -18061,10 +18711,14 @@ static void displayLoopTick() {
     return;
   }
 
-  // Priority Tiles: the first active tile in the configured order interrupts the normal loop
+  // Choose configured rank or the most recently started activity.
+  // A hidden timer still needs to expire while another activity is displayed.
+  if (priorityRecentMode && timerRunning) timerCheckExpiry();
+  uint8_t renderPriorityOrder[NUM_PRIORITY_IDS];
+  memcpy(renderPriorityOrder, effectivePriorityOrder(), sizeof(renderPriorityOrder));
   for (int pi = 0; pi < NUM_PRIORITY_IDS; pi++) {
     bool handled = false;
-    switch (priorityOrder[pi]) {
+    switch (renderPriorityOrder[pi]) {
       // Both slots run the same renderer; webAccessAlertActive decides which
       // one the message on screen belongs to, so each gets its own rank.
       case PRIORITY_ID_NOTIF:      handled = !webAccessAlertActive && notifTick(); break;
@@ -18089,12 +18743,26 @@ static void displayLoopTick() {
       case PRIORITY_ID_ALARM:      handled = alarmPriorityTick(); break;
     }
     if (handled) {
+      if (priorityResumePending) {
+        priorityResumePending = false;
+        // A previously interrupted renderer may be in its pause phase and
+        // would otherwise leave the departing activity visible until it ticks.
+        initPriorityDisplay(renderPriorityOrder[pi]);
+      }
       gLiveTileId = -1;
-      gLivePrio   = priorityIdName(priorityOrder[pi]);
+      gLivePrio   = priorityIdName(renderPriorityOrder[pi]);
       serviceHttp();
       if (tileLoopSuspended()) return;
       return;
     }
+  }
+
+  if (priorityResumePending) {
+    priorityResumePending = false;
+    beginP2CCapture();
+    prepareCircuitAfterPriority();
+    drawCircuitTileFrame();
+    finishP2CTransition();
   }
 
   // The tile on the panel may have been switched off, taken out of the Tile
@@ -18157,7 +18825,7 @@ static void displayLoopTick() {
               if (tileLoopSuspended()) return;
               return;
             }
-            npScrollPos = -((hideIconNowPlaying || scrollIconInBuffer(scrollTypeNowPlaying)) ? 32 : NP_TEXT_COLS);
+            npScrollPos = -((hideIconNowPlaying || (!npSpectrumActive() && scrollIconInBuffer(scrollTypeNowPlaying))) ? 32 : NP_TEXT_COLS);
           }
           npDrawAtPos(npScrollPos);
         }
@@ -18165,7 +18833,7 @@ static void displayLoopTick() {
       }
 
       case NP_SCROLL_RIGHT: {
-        int maxPos = npColCount - ((hideIconNowPlaying || scrollIconInBuffer(scrollTypeNowPlaying)) ? 32 : NP_TEXT_COLS);
+        int maxPos = npColCount - ((hideIconNowPlaying || (!npSpectrumActive() && scrollIconInBuffer(scrollTypeNowPlaying))) ? 32 : NP_TEXT_COLS);
         if (maxPos <= 0) {
           npState = NP_PAUSE_SHORT;
           npPauseStartMs = now;
@@ -19165,12 +19833,14 @@ void loop() {
     serviceHttp();
     screenStreamTick();
     settingsFlushTick();
+    spotifyTick();
     return;
   }
 
   backgroundServiceActive = true;
   serviceHttp();
   screenStreamTick();
+  spotifyTick();
   // Preferences writes and page transfers no longer sit on the animation path.
   settingsFlushTick();
   backgroundServiceActive = false;

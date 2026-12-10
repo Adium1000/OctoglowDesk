@@ -34,8 +34,8 @@ public sealed partial class ClockNativeSettingsPage
         var card = CardBorder();
         card.Margin = new Thickness(0, 12, 0, 0);
         card.CornerRadius = new CornerRadius(8);
-        card.Background = Resource<Brush>("SuggestionBackgroundBrush");
-        card.BorderBrush = Resource<Brush>("SuggestionBorderBrush");
+        card.Background = Resource<Brush>("CardBackgroundFillColorDefaultBrush");
+        card.BorderBrush = Resource<Brush>("AccentTextFillColorPrimaryBrush");
 
         var content = new StackPanel();
         var heading = new StackPanel
@@ -49,14 +49,14 @@ public sealed partial class ClockNativeSettingsPage
                 {
                     Glyph = glyph,
                     FontSize = 16,
-                    Foreground = Resource<Brush>("SuggestionAccentBrush"),
+                    Foreground = Resource<Brush>("AccentTextFillColorPrimaryBrush"),
                 },
                 new TextBlock
                 {
                     Text = title,
                     FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
                     VerticalAlignment = VerticalAlignment.Center,
-                    Foreground = Resource<Brush>("SuggestionForegroundBrush"),
+                    Foreground = Resource<Brush>("TextFillColorPrimaryBrush"),
                 },
             },
         };
@@ -106,19 +106,19 @@ public sealed partial class ClockNativeSettingsPage
         {
             Glyph = glyph,
             FontSize = 18,
-            Foreground = Resource<Brush>("SuggestionAccentBrush"),
-            VerticalAlignment = VerticalAlignment.Top,
-            Margin = new Thickness(2, 2, 0, 0),
+            Foreground = Resource<Brush>("AccentTextFillColorPrimaryBrush"),
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(2, 0, 0, 0),
         });
         var copy = TitleBlock(title, description);
         foreach (var text in copy.Children.OfType<TextBlock>())
-            text.Foreground = Resource<Brush>("SuggestionForegroundBrush");
+            text.Foreground = Resource<Brush>("TextFillColorPrimaryBrush");
         Grid.SetColumn(copy, 1);
         row.Children.Add(copy);
         if (chevron)
         {
-            var arrow = new FontIcon { Glyph = "\uE76C", FontSize = 13, Opacity = 0.72,
-                Foreground = Resource<Brush>("SuggestionAccentBrush") };
+            var arrow = new FontIcon { Glyph = "\uE76C", FontSize = 13, Opacity = 0.72, VerticalAlignment = VerticalAlignment.Center,
+                Foreground = Resource<Brush>("AccentTextFillColorPrimaryBrush") };
             Grid.SetColumn(arrow, 2);
             row.Children.Add(arrow);
         }

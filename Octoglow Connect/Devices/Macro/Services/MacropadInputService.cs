@@ -28,6 +28,10 @@ public sealed class MacropadInputService : IMacropadDevice, IDisposable
     private bool _registered;
 
     private readonly HashSet<IntPtr> _macropadDeviceHandles = new();
+    private readonly HashSet<IntPtr> _classifiedDeviceHandles = new();
+    private Microsoft.UI.Dispatching.DispatcherQueue? _dispatcher;
+    private int _discoveryVersion;
+    private bool _discoveryQueued;
     private readonly Dictionary<string, System.Threading.Timer> _pendingKeyReleaseTimers = new();
     private readonly object _stateLock = new();
     private ushort _lastConsumerUsage;
@@ -48,6 +52,7 @@ public sealed class MacropadInputService : IMacropadDevice, IDisposable
         if (_attached) return;
         _attached = true;
         _hwnd = hwnd;
+        _dispatcher = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
 
         // Tray + Raw Input share one WndProc owner. This avoids hook-order bugs
         // when either service is disposed while the other one is still active.
@@ -123,6 +128,9 @@ public sealed class MacropadInputService : IMacropadDevice, IDisposable
             foreach (var timer in _pendingKeyReleaseTimers.Values) timer.Dispose();
             _pendingKeyReleaseTimers.Clear();
             _macropadDeviceHandles.Clear();
+            _classifiedDeviceHandles.Clear();
+            _attached = false;
+            ++_discoveryVersion;
         }
 
         _attached = false;
@@ -165,71 +173,90 @@ public sealed class MacropadInputService : IMacropadDevice, IDisposable
         var hDevice = lParam;
         var code = (long)wParam;
 
-        if (code == RawInputInterop.GIDC_ARRIVAL)
+        if (code == RawInputInterop.GIDC_ARRIVAL || code == RawInputInterop.GIDC_REMOVAL)
         {
-            if (IsMacropadDevicePath(hDevice))
-            {
-                lock (_stateLock) _macropadDeviceHandles.Add(hDevice);
-                SetConnected(true);
-            }
-        }
-        else if (code == RawInputInterop.GIDC_REMOVAL)
-        {
-            bool anyLeft;
             lock (_stateLock)
             {
+                _classifiedDeviceHandles.Remove(hDevice);
                 _macropadDeviceHandles.Remove(hDevice);
-                anyLeft = _macropadDeviceHandles.Count > 0;
             }
-
-            if (!anyLeft)
+            if (code == RawInputInterop.GIDC_REMOVAL)
             {
-                ResetTransientState();
-                SetConnected(false);
+                bool empty;
+                lock (_stateLock) empty = _macropadDeviceHandles.Count == 0;
+                if (empty) { ResetTransientState(); SetConnected(false); }
             }
+            RefreshKnownDeviceHandles();
         }
     }
 
     private void RefreshKnownDeviceHandles()
     {
-        lock (_stateLock) _macropadDeviceHandles.Clear();
-
-        uint count = 0;
-        RawInputInterop.GetRawInputDeviceList(IntPtr.Zero, ref count, (uint)Marshal.SizeOf<RawInputInterop.RAWINPUTDEVICELIST>());
-        if (count == 0)
+        lock (_stateLock)
         {
-            SetConnected(false);
-            return;
+            if (!_attached) return;
+            ++_discoveryVersion;
+            if (_discoveryQueued) return;
+            _discoveryQueued = true;
         }
-
-        int itemSize = Marshal.SizeOf<RawInputInterop.RAWINPUTDEVICELIST>();
-        var buffer = Marshal.AllocHGlobal(itemSize * (int)count);
-        try
+        // SetupAPI can take hundreds of milliseconds. Never enumerate HID from
+        // WM_INPUT: consumer reports from Cloud's default volume tab arrive rapidly.
+        _ = Task.Run(() =>
         {
-            uint written = RawInputInterop.GetRawInputDeviceList(buffer, ref count, (uint)itemSize);
-            if (written == unchecked((uint)-1))
+            while (true)
             {
-                SetConnected(false);
+                int version;
+                lock (_stateLock)
+                {
+                    if (!_attached) { _discoveryQueued = false; return; }
+                    version = _discoveryVersion;
+                }
+                var classified = new HashSet<IntPtr>();
+                var matching = new HashSet<IntPtr>();
+                try
+                {
+                    var candidates = MacropadIdentity.FindAll()
+                        .Select(d => NormalizeDevicePath(d.Path)).ToArray();
+                    uint count = 0;
+                    uint itemSize = (uint)Marshal.SizeOf<RawInputInterop.RAWINPUTDEVICELIST>();
+                    RawInputInterop.GetRawInputDeviceList(IntPtr.Zero, ref count, itemSize);
+                    if (count > 0 && count < 65536)
+                    {
+                        var buffer = Marshal.AllocHGlobal(checked((int)(itemSize * count)));
+                        try
+                        {
+                            uint written = RawInputInterop.GetRawInputDeviceList(buffer, ref count, itemSize);
+                            if (written != uint.MaxValue)
+                                for (int i = 0; i < written; i++)
+                                {
+                                    var item = Marshal.PtrToStructure<RawInputInterop.RAWINPUTDEVICELIST>(IntPtr.Add(buffer, checked(i * (int)itemSize)));
+                                    classified.Add(item.hDevice);
+                                    if (IsMacropadDevicePath(item.hDevice, candidates)) matching.Add(item.hDevice);
+                                }
+                        }
+                        finally { Marshal.FreeHGlobal(buffer); }
+                    }
+                }
+                catch { /* Keep negative classifications until the next device change. */ }
+                lock (_stateLock)
+                {
+                    if (_attached && version != _discoveryVersion) continue;
+                    _discoveryQueued = false;
+                }
+                _dispatcher?.TryEnqueue(() =>
+                {
+                    lock (_stateLock)
+                    {
+                        if (!_attached || version != _discoveryVersion) return;
+                        _classifiedDeviceHandles.UnionWith(classified);
+                        _macropadDeviceHandles.Clear();
+                        _macropadDeviceHandles.UnionWith(matching);
+                    }
+                    SetConnected(matching.Count > 0);
+                });
                 return;
             }
-
-            for (int i = 0; i < written; i++)
-            {
-                var item = Marshal.PtrToStructure<RawInputInterop.RAWINPUTDEVICELIST>(IntPtr.Add(buffer, i * itemSize));
-                if (IsMacropadDevicePath(item.hDevice))
-                {
-                    lock (_stateLock) _macropadDeviceHandles.Add(item.hDevice);
-                }
-            }
-        }
-        finally
-        {
-            Marshal.FreeHGlobal(buffer);
-        }
-
-        bool anyFound;
-        lock (_stateLock) anyFound = _macropadDeviceHandles.Count > 0;
-        SetConnected(anyFound);
+        });
     }
 
     private static string? GetRawInputDeviceName(IntPtr hDevice)
@@ -263,16 +290,15 @@ public sealed class MacropadInputService : IMacropadDevice, IDisposable
     /// "RP2040 Macropad" (vezi MacropadIdentity). Astfel nu presupunem că orice
     /// tastatură/HID e macropad-ul — verificăm explicit.
     /// </summary>
-    private static bool IsMacropadDevicePath(IntPtr hDevice)
+    private static bool IsMacropadDevicePath(IntPtr hDevice, string[] candidates)
     {
         var rawName = GetRawInputDeviceName(hDevice);
         if (string.IsNullOrEmpty(rawName)) return false;
 
         var normalizedRaw = NormalizeDevicePath(rawName);
 
-        foreach (var candidate in MacropadIdentity.FindAll())
+        foreach (var normalizedCandidate in candidates)
         {
-            var normalizedCandidate = NormalizeDevicePath(candidate.Path);
             if (normalizedRaw == normalizedCandidate
                 || normalizedRaw.Contains(normalizedCandidate, StringComparison.Ordinal)
                 || normalizedCandidate.Contains(normalizedRaw, StringComparison.Ordinal))
@@ -302,17 +328,18 @@ public sealed class MacropadInputService : IMacropadDevice, IDisposable
 
             var header = Marshal.PtrToStructure<RawInputInterop.RAWINPUTHEADER>(buffer);
 
-            bool known;
-            lock (_stateLock) known = _macropadDeviceHandles.Contains(header.hDevice);
-
+            bool known, needsDiscovery;
+            lock (_stateLock)
+            {
+                known = _macropadDeviceHandles.Contains(header.hDevice);
+                needsDiscovery = !known && _classifiedDeviceHandles.Add(header.hDevice);
+            }
             if (!known)
             {
-                // Nu e un device pe care-l știam deja — verificăm explicit o singură dată
-                // (ex: reconectare foarte rapidă, între poll-uri). Dacă nu e macropad-ul,
-                // evenimentul e ignorat complet — inclusiv dacă vine de la tastatura normală.
-                if (!IsMacropadDevicePath(header.hDevice)) return;
-                lock (_stateLock) _macropadDeviceHandles.Add(header.hDevice);
-                SetConnected(true);
+                // Cache non-Macro handles as well. One unknown report can request
+                // discovery; subsequent reports only perform this hash lookup.
+                if (needsDiscovery) RefreshKnownDeviceHandles();
+                return;
             }
 
             if (header.dwType == RawInputInterop.RIM_TYPEKEYBOARD)
