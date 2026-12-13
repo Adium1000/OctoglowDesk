@@ -110,7 +110,8 @@ public sealed partial class ClockNativeSettingsPage
                 qbit => L("Activ - ", "Active - ") + Str(qbit.Int("progress")) + "%"),
             "p:bambu" => FeatureLine("bambu", _linesBambu, state.Bool("bambuEnabled"),
                 bambu => L("Imprimă - ", "Printing - ") + Str(bambu.Int("progress")) + "%"),
-            "p:browserdownloads" => FeatureLine("browserdownloads", _linesBrowserDownloads, state.Bool("browserDownloadsEnabled"),
+            "p:browserdownloads" => FeatureLine("browserdownloads", state.Bool("downloadsMerged") && _linesQbit?.Bool("active") == true &&
+                (state.Int("downloadsPriority") == 1 || _linesBrowserDownloads?.Bool("active") != true) ? _linesQbit : _linesBrowserDownloads, state.Bool("browserDownloadsEnabled"),
                 downloads => L("Activ - ", "Active - ") + Str(downloads.Int("progress")) + "%"),
             "p:stopwatch" => _linesStopwatch is { } stopwatch && stopwatch.Bool("running")
                 ? L("Rulează - ", "Running - ") + stopwatch.String("text", "00:00:00:00")
@@ -452,7 +453,7 @@ public sealed partial class ClockNativeSettingsPage
                 if (playingId is not null && Due(playingId, 3))
                     _linesPlaying = await TryGetJsonAsync("/npstate", token) ?? _linesPlaying;
                 if (Due("p:ets2", 3))
-                    _linesEts2 = await TryGetJsonAsync("/ets2state", token) ?? _linesEts2;
+                    _linesEts2 = await TryGetJsonAsync(_linesState?.Bool("gaugeMerged") == true ? "/gaugestate" : "/ets2state", token) ?? _linesEts2;
                 if (Due("p:beamng", 2))
                     _linesBeamng = await TryGetJsonAsync("/beamngstate", token) ?? _linesBeamng;
                 if (Due("p:assetto", 2))
@@ -467,9 +468,10 @@ public sealed partial class ClockNativeSettingsPage
                     _linesObs = await TryGetJsonAsync("/obsstate", token) ?? _linesObs;
                 if (Due("p:voicemeeter", 2))
                     _linesVoicemeeter = await TryGetJsonAsync("/voicemeeterstate", token) ?? _linesVoicemeeter;
-                if (Due("p:browserdownloads", 2))
+                var downloadsDue = Due("p:browserdownloads", 2);
+                if (downloadsDue)
                     _linesBrowserDownloads = await TryGetJsonAsync("/browserdownloadstate", token) ?? _linesBrowserDownloads;
-                if (Due("p:qbittorrent", 2))
+                if ((downloadsDue && _linesState?.Bool("downloadsMerged") == true) || Due("p:qbittorrent", 2))
                     _linesQbit = await TryGetJsonAsync("/qbitstate", token) ?? _linesQbit;
                 if (Due("p:bambu", 2))
                     _linesBambu = await TryGetJsonAsync("/bambustate", token) ?? _linesBambu;

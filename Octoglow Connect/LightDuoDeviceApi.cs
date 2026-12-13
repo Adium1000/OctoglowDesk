@@ -34,7 +34,8 @@ internal static class LightDuoDeviceApi
         using var request = new HttpRequestMessage(method, new Uri(origin, path));
         if (body is not null) { request.Content = new ByteArrayContent(body); request.Content.Headers.ContentType = MediaTypeHeaderValue.Parse(contentType!); }
         if (s.Cookie.Length > 0) request.Headers.TryAddWithoutValidation("Cookie", s.Cookie);
-        var response = await s.Client.SendAsync(request, token);
+        using var uploadClient = path == "/swupdateupload" ? new HttpClient(new HttpClientHandler { UseCookies = false, AllowAutoRedirect = false }) { Timeout = TimeSpan.FromMinutes(3) } : null;
+        var response = await (uploadClient ?? s.Client).SendAsync(request, token);
         if (response.Headers.TryGetValues("Set-Cookie", out var values))
         {
             var cookie = values.Select(x => x.Split(';')[0]).FirstOrDefault(x => x.StartsWith("sc_tok=", StringComparison.Ordinal));

@@ -9,9 +9,7 @@ internal sealed record FirmwareRelease(string Version, string Name, string Notes
 // updates are published in Updater/ on the main branch, not GitHub Releases.
 internal static partial class FirmwareUpdates
 {
-    private const string UpdaterBaseUrl = "https://raw.githubusercontent.com/Adium1000/Octoglow/main/Updater/";
-    private const string VersionUrl = UpdaterBaseUrl + "UpdaterNewVersion.MD";
-    private const string FirmwareUrl = UpdaterBaseUrl + "Update.bin";
+    private const string UpdaterBaseUrl = "https://raw.githubusercontent.com/Adium1000/OctoglowDesk/main/Updater/";
     // The clock's OTA partition is below 2 MiB. A larger response is not an
     // installable image and must never be buffered without a limit in Connect.
     private const int MaxFirmwareBytes = 4 * 1024 * 1024;
@@ -25,9 +23,10 @@ internal static partial class FirmwareUpdates
         return client;
     }
 
-    public static async Task<FirmwareRelease> FindLatestAsync(CancellationToken token)
+    public static async Task<FirmwareRelease> FindLatestAsync(CancellationToken token, bool duo = false)
     {
-        using var response = await Client.GetAsync(VersionUrl, token);
+        var directory = UpdaterBaseUrl + (duo ? "Octoglow%20Light%20Duo/" : "Octoglow%20Clock/");
+        using var response = await Client.GetAsync(directory + "UpdaterNewVersion.MD", token);
         if (!response.IsSuccessStatusCode)
             throw new HttpRequestException(L(
                 $"Nu s-a putut citi versiunea firmware-ului: GitHub a răspuns cu {(int)response.StatusCode}.",
@@ -39,9 +38,23 @@ internal static partial class FirmwareUpdates
                 "Versiunea publicată a firmware-ului este invalidă.",
                 "The published firmware version is invalid."));
 
+        string notes = "";
+        try {
+            using var description = await Client.GetAsync(directory + "UpdaterVersionDescription.MD", HttpCompletionOption.ResponseHeadersRead, token);
+            if (description.IsSuccessStatusCode && (description.Content.Headers.ContentLength ?? 0) <= 32768) {
+                using var input = await description.Content.ReadAsStreamAsync(token);
+                using var buffer = new MemoryStream(); var part = new byte[4096]; int count;
+                while ((count = await input.ReadAsync(part.AsMemory(0, Math.Min(part.Length, 32769 - (int)buffer.Length)), token)) > 0) {
+                    buffer.Write(part, 0, count); if (buffer.Length > 32768) break;
+                }
+                if (buffer.Length <= 32768) notes = System.Text.Encoding.UTF8.GetString(buffer.ToArray()).Trim();
+            }
+        } catch (HttpRequestException) { }
+        if (notes.Length > 8192) notes = notes[..8192];
+
         return new FirmwareRelease(version,
-            L("Firmware Octoglow Clock", "Octoglow Clock firmware"),
-            "", "Update.bin", FirmwareUrl, 0);
+            duo ? "Octoglow Light Duo" : L("Firmware Octoglow Clock", "Octoglow Clock firmware"),
+            notes, "Update.bin", directory + "Update.bin", 0);
     }
 
     public static async Task<byte[]> DownloadAsync(FirmwareRelease release, IProgress<int> progress, CancellationToken token)

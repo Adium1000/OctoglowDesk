@@ -10,6 +10,9 @@ static void collectSettings(Writer& writer) {
   writer.putUChar("npmode", npDisplayMode);
   writer.putUChar("npSource", npSourceMode);
   writer.putUChar("iconSelNpSp", iconSelNpSpotify);
+  writer.putUChar("iconSelNpLike", iconSelNpLiked);
+  writer.putBool("npShowLiked", npShowLiked);
+  writer.putBool("npTapLike", npTapLike);
   writer.putUChar("npSens",npVisualizerSensitivity);writer.putBool("npViz",npVisualizer);writer.putUChar("npVizStyle",npVisualizerStyle);
   writer.putUChar("ssAnim", ssAnimSelected);
   writer.putUChar("tempunit", tempUnit);
@@ -65,6 +68,10 @@ static void collectSettings(Writer& writer) {
   writer.putBool("beamngEn", beamngEnabled);
   writer.putBool("assettoEn", assettoEnabled);
   writer.putBool("qbitEn", qbitEnabled);
+  writer.putBool("dlMergeInit", true);
+  writer.putBool("gaugeMerge", true);
+  writer.putBool("gaugeBeam", true);
+  writer.putUChar("dlPriority", downloadsPriority);
   writer.putBool("bambuEn", bambuEnabled);
   writer.putBool("volAdaptive", volumeAdaptiveIcon);
   writer.putUChar("volDuration", volumeDurationSec);

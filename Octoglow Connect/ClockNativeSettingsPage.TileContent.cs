@@ -331,7 +331,12 @@ public sealed partial class ClockNativeSettingsPage
         var mode = ChoiceBox(
             [(L("Artist și titlu", "Artist and title"), "0"), (L("Doar artistul", "Artist only"), "1"), (L("Doar titlul", "Title only"), "2")],
             Str(_nowPlayingState?.Int("npmode") ?? 0));
-        mode.SelectionChanged += (_, _) => QueueSave("npmode", token => Post(token, "/npmode", ("mode", ChoiceValue(mode))), 0);
+        _npConnectDisplayMode = mode;
+        mode.SelectionChanged += (_, _) =>
+        {
+            if (_npSpotifyDisplayMode is { } other && other.SelectedIndex != mode.SelectedIndex) other.SelectedIndex = mode.SelectedIndex;
+            QueueSave("npmode", token => Post(token, "/npmode", ("mode", ChoiceValue(mode))), 0);
+        };
         Add(SettingsCard("", L("Text afișat", "Text shown"), L("Ce scrie pe matrice despre piesa care rulează.", "What the matrix says about what is playing."), mode));
         var spectrum = Toggle(state.Bool("npVisualizer"));
         var adaptive = Toggle(state.Bool("npAdaptiveIcon", true));

@@ -38,7 +38,7 @@
 #include "mbedtls/md.h"
 
 // FIRMWARE VERSION
-#define FW_VERSION "0.5"
+#define FW_VERSION "1.1"
 
 // FORWARD DECLARATIONS
 extern bool provisionMode;
@@ -1029,12 +1029,20 @@ bool     nowPlayingActive      = false;
 volatile bool npStopRequested  = false;
 
 uint8_t  npDisplayMode         = 0;
-volatile uint8_t npSourceMode = 0; // 0=Connect, 1=Spotify, 2=off
+volatile uint8_t npSourceMode = 0; // Preferred source: 0=Connect, 1=Spotify.
+bool npShowLiked = false, npIsLiked = false, npTapLike = false;
+struct NowPlayingSource {
+  char artist[128] = {}, title[160] = {};
+  uint32_t updated = 0;
+  bool active = false, paused = false, video = false, liked = false;
+};
+static NowPlayingSource npConnectSource, npSpotifySource;
+static volatile uint8_t npSelectedSource = 255; // 0=Connect, 1=Spotify, 255=none.
 static SemaphoreHandle_t spStorageMutex = nullptr;
 static std::atomic<bool> spResetting(false);
 
 bool npVisualizer=false;
-static inline bool npSpectrumActive() { return npVisualizer && npSourceMode == 0; }
+static inline bool npSpectrumActive() { return npVisualizer && npSelectedSource == 0; }
 uint8_t npVisualizerStyle=0,npVisualizerSensitivity=50,npAudioLevels[8]={};
 uint32_t npAudioAt=0;
 portMUX_TYPE npAudioMux=portMUX_INITIALIZER_UNLOCKED;
@@ -1096,6 +1104,7 @@ uint8_t  iconSelNpMusic        = 0;
 uint8_t  iconSelNpVideo        = 0;
 uint8_t  iconSelNpPaused       = 0;
 uint8_t  iconSelNpSpotify      = 0;
+uint8_t  iconSelNpLiked        = 0;
 uint8_t  iconSelPressure       = 0;
 uint8_t  iconSelCurrency       = 0;
 uint8_t  iconSelIp             = 0;
@@ -1433,6 +1442,8 @@ volatile bool     qbitDirty = false;         // a new percent to draw
 volatile unsigned long qbitLastMs = 0;
 volatile uint8_t  qbitProgress = 0;          // 0-100
 bool              qbitWasActive = false;
+uint8_t           downloadsPriority = 0; // 0=browser, 1=qBittorrent.
+static uint8_t    downloadsShownSource = 255;
 portMUX_TYPE      qbitMux = portMUX_INITIALIZER_UNLOCKED;
 
 // BAMBU LAN print progress. Connect supplies only progress and an icon state.
@@ -1615,6 +1626,64 @@ uint16_t          nfscGaugeFull = NFSC_GAUGE_FULL_DEFAULT;
 // while you are somewhere else, and an alarm ringing behind another tile is an
 // alarm you can hear but cannot read. The order stays the user's to change.
 uint8_t  priorityOrder[NUM_PRIORITY_IDS] = { PRIORITY_ID_ALARM, PRIORITY_ID_LOW_BATTERY, PRIORITY_ID_VOLUME, PRIORITY_ID_NOTIF, PRIORITY_ID_BROWSER_DOWNLOADS, PRIORITY_ID_QBIT, PRIORITY_ID_BAMBU, PRIORITY_ID_OBS, PRIORITY_ID_VOICEMEETER, PRIORITY_ID_ETS2, PRIORITY_ID_BEAMNG, PRIORITY_ID_ASSETTO, PRIORITY_ID_NFSU2, PRIORITY_ID_NFSMW, PRIORITY_ID_NFSC, PRIORITY_ID_GAMEFPS, PRIORITY_ID_NOWPLAYING, PRIORITY_ID_STOPWATCH, PRIORITY_ID_TIMER, PRIORITY_ID_WEB };
+
+// Merge older independent tiles without moving other priority entries. If only
+// qBittorrent was present, preserve its position and its progress-bar style.
+static void migrateDownloadsTiles() {
+  const uint32_t browserBit = 1u << PRIORITY_ID_BROWSER_DOWNLOADS, torrentBit = 1u << PRIORITY_ID_QBIT;
+  bool browserPresent = !(prioHiddenMask & browserBit), torrentPresent = !(prioHiddenMask & torrentBit);
+  bool enabled = (browserPresent && browserDownloadsEnabled) || (torrentPresent && qbitEnabled);
+  int browserIndex = -1, torrentIndex = -1;
+  for (int i = 0; i < NUM_PRIORITY_IDS; ++i) {
+    if (priorityOrder[i] == PRIORITY_ID_BROWSER_DOWNLOADS) browserIndex = i;
+    if (priorityOrder[i] == PRIORITY_ID_QBIT) torrentIndex = i;
+  }
+  bool torrentFirst = torrentPresent && (!browserPresent || (torrentIndex >= 0 && browserIndex >= 0 && torrentIndex < browserIndex));
+  downloadsPriority = torrentFirst ? 1 : 0;
+  if (torrentFirst && browserIndex >= 0 && torrentIndex >= 0) {
+    uint8_t tmp = priorityOrder[browserIndex]; priorityOrder[browserIndex] = priorityOrder[torrentIndex]; priorityOrder[torrentIndex] = tmp;
+  }
+  if (!browserPresent && torrentPresent) {
+    barStyleBrowserDownloads = barStyleQbit;
+    hideIconBrowserDownloads = hideIconQbit;
+    tileTransBrowserDownloads = tileTransQbit;
+  }
+  if (browserPresent || torrentPresent) prioHiddenMask &= ~browserBit; else prioHiddenMask |= browserBit;
+  prioHiddenMask |= torrentBit;
+  browserDownloadsEnabled = qbitEnabled = enabled;
+  barStyleQbit = barStyleBrowserDownloads;
+}
+
+static constexpr uint32_t GAUGE_LEGACY_MASK = (1u << PRIORITY_ID_BEAMNG) | (1u << PRIORITY_ID_ASSETTO) | (1u << PRIORITY_ID_NFSU2) | (1u << PRIORITY_ID_NFSMW) | (1u << PRIORITY_ID_NFSC);
+
+// Move the earliest existing game to the shared slot without removing the
+// other games' saved settings, so older backups remain recoverable.
+static void migrateGaugeTiles() {
+  const uint8_t ids[] = {PRIORITY_ID_ETS2, PRIORITY_ID_ASSETTO, PRIORITY_ID_NFSU2, PRIORITY_ID_NFSMW, PRIORITY_ID_NFSC, PRIORITY_ID_BEAMNG};
+  bool enabled[] = {ets2Enabled, assettoEnabled, nfsu2Enabled, nfsmwEnabled, nfscEnabled, beamngEnabled};
+  bool present = false, on = false;
+  int firstIndex = -1, firstSource = 0, canonicalIndex = -1;
+  for (int i = 0; i < NUM_PRIORITY_IDS; ++i) {
+    if (priorityOrder[i] == PRIORITY_ID_ETS2) canonicalIndex = i;
+    for (int j = 0; j < 6; ++j) if (priorityOrder[i] == ids[j] && !(prioHiddenMask & (1u << ids[j]))) {
+      present = true; on |= enabled[j];
+      if (firstIndex < 0) { firstIndex = i; firstSource = j; }
+    }
+  }
+  if (firstIndex >= 0 && canonicalIndex >= 0 && firstIndex != canonicalIndex) {
+    uint8_t tmp = priorityOrder[firstIndex]; priorityOrder[firstIndex] = priorityOrder[canonicalIndex]; priorityOrder[canonicalIndex] = tmp;
+  }
+  switch (firstSource) {
+    case 1: ets2SpeedMph=assettoSpeedMph; ets2Gauge=assettoGauge; ets2GaugeFull=assettoGaugeFull; fontTypeEts2=fontTypeAssetto; tileTransEts2=tileTransAssetto; break;
+    case 2: ets2SpeedMph=nfsu2SpeedMph; ets2Gauge=nfsu2Gauge; ets2GaugeFull=nfsu2GaugeFull; fontTypeEts2=fontTypeNfsu2; tileTransEts2=tileTransNfsu2; break;
+    case 3: ets2SpeedMph=nfsmwSpeedMph; ets2Gauge=nfsmwGauge; ets2GaugeFull=nfsmwGaugeFull; fontTypeEts2=fontTypeNfsmw; tileTransEts2=tileTransNfsmw; break;
+    case 4: ets2SpeedMph=nfscSpeedMph; ets2Gauge=nfscGauge; ets2GaugeFull=nfscGaugeFull; fontTypeEts2=fontTypeNfsc; tileTransEts2=tileTransNfsc; break;
+    case 5: ets2SpeedMph=beamngSpeedMph; ets2Gauge=beamngGauge; ets2GaugeFull=beamngGaugeFull; fontTypeEts2=fontTypeBeamng; tileTransEts2=tileTransBeamng; break;
+  }
+  if (present) prioHiddenMask &= ~(1u << PRIORITY_ID_ETS2); else prioHiddenMask |= (1u << PRIORITY_ID_ETS2);
+  prioHiddenMask |= GAUGE_LEGACY_MASK;
+  ets2Enabled = assettoEnabled = nfsu2Enabled = nfsmwEnabled = nfscEnabled = beamngEnabled = on;
+}
 
 // False keeps the configured list precedence; true favors the most recently started activity.
 bool priorityRecentMode = false;
@@ -4235,9 +4304,9 @@ static const uint8_t* npSpectrumIcon(){
      if(lit)rows[y]|=0x80>>x;}
  }return rows;
 }
-static const uint8_t spotifyIcon[8] = {0x3C,0x7E,0xC3,0xBD,0x9D,0x8D,0x7E,0x3C};
 static inline const uint8_t* npResolvedIcon() {
-  if (npSourceMode == 1) return resolveTileIcon(iconSelNpSpotify, spotifyIcon);
+  if (npSelectedSource == 1) return npShowLiked && npIsLiked
+    ? resolveTileIcon(iconSelNpLiked, heartExtraIcon) : resolveTileIcon(iconSelNpSpotify, musicIcon);
   if(npSpectrumActive())return npSpectrumIcon();
   uint8_t sel = npIsPaused ? iconSelNpPaused : npIsVideoSource ? iconSelNpVideo : iconSelNpMusic;
   return resolveTileIcon(sel, npFallbackIcon());
@@ -8411,6 +8480,8 @@ static bool vmLive() {
 }
 
 // The same for Browser Downloads, with its own six-second timeout.
+static bool qbitLive();
+static void qbitDraw();
 static bool browserDownloadsLive() {
   bool active;
   portENTER_CRITICAL(&browserDownloadMux);
@@ -8548,26 +8619,32 @@ static void browserDownloadsDraw() {
 }
 
 bool browserDownloadsPriorityTick() {
-  bool active = browserDownloadsLive();
+  bool browser = browserDownloadsLive(), torrent = qbitLive();
+  uint8_t source = downloadsPriority == 1 ? (torrent ? 1 : browser ? 0 : 255) : (browser ? 0 : torrent ? 1 : 255);
+  bool active = source != 255;
   bool dirty;
-  portENTER_CRITICAL(&browserDownloadMux);
-  dirty = browserDownloadDirty;
-  portEXIT_CRITICAL(&browserDownloadMux);
+  if (source == 1) { portENTER_CRITICAL(&qbitMux); dirty = qbitDirty; portEXIT_CRITICAL(&qbitMux); }
+  else { portENTER_CRITICAL(&browserDownloadMux); dirty = browserDownloadDirty; portEXIT_CRITICAL(&browserDownloadMux); }
   if (!active) {
     if (browserDownloadWasActive) {
       browserDownloadWasActive = false;
-      resumeCircuitTileFromPriority();
+      downloadsShownSource = 255;
+      if (strcmp(gLivePrio, "browserdownloads") == 0) resumeCircuitTileFromPriority();
     }
     return false;
   }
   if (!browserDownloadWasActive) {
     browserDownloadWasActive = true;
     beginC2PCapture();
-    browserDownloadsDraw();
+    downloadsShownSource = source;
+    if (source == 1) qbitDraw(); else browserDownloadsDraw();
     finishC2PTransition(tileTransBrowserDownloads, tileTransSpd[TRSPD_BROWSER_DOWNLOADS]);
     return true;
   }
-  if (dirty) browserDownloadsDraw();
+  if (dirty || downloadsShownSource != source || strcmp(gLivePrio, "browserdownloads") != 0) {
+    downloadsShownSource = source;
+    if (source == 1) qbitDraw(); else browserDownloadsDraw();
+  }
   return true;
 }
 
@@ -8583,12 +8660,12 @@ static bool qbitLive() {
   if (qbitActive && millis() - qbitLastMs > QBIT_TIMEOUT_MS) qbitActive = false;
   active = qbitActive;
   portEXIT_CRITICAL(&qbitMux);
-  return active && qbitEnabled && !(prioHiddenMask & (1u << PRIORITY_ID_QBIT));
+  return active && qbitEnabled && !(prioHiddenMask & (1u << PRIORITY_ID_BROWSER_DOWNLOADS));
 }
 
 // The 32 columns, bit y = row y, as the panel takes them.
 static void qbitFrame(uint8_t progress, uint8_t output[32]) {
-  progressBarFrame(barStyleQbit, progress, hideIconQbit ? nullptr : resolveTileIcon(iconSelQbit, downloadArrowIcon), output);
+  progressBarFrame(barStyleBrowserDownloads, progress, hideIconBrowserDownloads ? nullptr : resolveTileIcon(iconSelQbit, downloadArrowIcon), output);
 }
 
 static void qbitDraw() {
@@ -9316,7 +9393,7 @@ static bool beamngLive() {
   if (beamngActive && millis() - beamngLastMs > BEAMNG_TIMEOUT_MS) beamngActive = false;
   active = beamngActive;
   portEXIT_CRITICAL(&beamngMux);
-  return active && beamngEnabled && !(prioHiddenMask & (1u << PRIORITY_ID_BEAMNG));
+  return active && ets2Enabled && !(prioHiddenMask & (1u << PRIORITY_ID_ETS2));
 }
 
 static int beamngSpeedNow() {
@@ -9328,7 +9405,7 @@ static int beamngSpeedNow() {
 
 void beamngInit() {
   int kmh = beamngSpeedNow();
-  speedBuildFrame(beamngColBuf, beamngColCount, kmh, beamngSpeedMph, fontTypeBeamng, beamngGauge, beamngGaugeFull);
+  speedBuildFrame(beamngColBuf, beamngColCount, kmh, ets2SpeedMph, fontTypeEts2, ets2Gauge, beamngGaugeFull);
   speedDraw(beamngColBuf, beamngColCount);
   beamngDrawnKmh = kmh;
   beamngDrawnMph = beamngSpeedMph;
@@ -9373,7 +9450,7 @@ static bool assettoLive() {
   if (assettoActive && millis() - assettoLastMs > ASSETTO_TIMEOUT_MS) assettoActive = false;
   active = assettoActive;
   portEXIT_CRITICAL(&assettoMux);
-  return active && assettoEnabled && !(prioHiddenMask & (1u << PRIORITY_ID_ASSETTO));
+  return active && ets2Enabled && !(prioHiddenMask & (1u << PRIORITY_ID_ETS2));
 }
 
 static int assettoSpeedNow() {
@@ -9385,7 +9462,7 @@ static int assettoSpeedNow() {
 
 void assettoInit() {
   int kmh = assettoSpeedNow();
-  speedBuildFrame(assettoColBuf, assettoColCount, kmh, assettoSpeedMph, fontTypeAssetto, assettoGauge, assettoGaugeFull);
+  speedBuildFrame(assettoColBuf, assettoColCount, kmh, ets2SpeedMph, fontTypeEts2, ets2Gauge, assettoGaugeFull);
   speedDraw(assettoColBuf, assettoColCount);
   assettoDrawnKmh = kmh;
   assettoDrawnMph = assettoSpeedMph;
@@ -9431,7 +9508,7 @@ static bool nfsu2Live() {
   if (nfsu2Active && millis() - nfsu2LastMs > NFSU2_TIMEOUT_MS) nfsu2Active = false;
   active = nfsu2Active;
   portEXIT_CRITICAL(&nfsu2Mux);
-  return active && nfsu2Enabled && !(prioHiddenMask & (1u << PRIORITY_ID_NFSU2));
+  return active && ets2Enabled && !(prioHiddenMask & (1u << PRIORITY_ID_ETS2));
 }
 
 static void nfsu2SpeedNow(int& kmh, int& mphValue) {
@@ -9444,7 +9521,7 @@ static void nfsu2SpeedNow(int& kmh, int& mphValue) {
 // The number the tile draws: km/h as sent, or the mph Connect worked out from
 // the game's own speed (from km/h, like the other tiles, if none came).
 static int nfsu2Shown(int kmh, int mphValue) {
-  if (!nfsu2SpeedMph) return speedShown(kmh, false);
+  if (!ets2SpeedMph) return speedShown(kmh, false);
   return mphValue >= 0 ? (mphValue > 999 ? 999 : mphValue) : speedShown(kmh, true);
 }
 
@@ -9452,7 +9529,7 @@ void nfsu2Init() {
   int kmh, mphValue;
   nfsu2SpeedNow(kmh, mphValue);
   int shown = nfsu2Shown(kmh, mphValue);
-  speedBuildFrame(nfsu2ColBuf, nfsu2ColCount, kmh, nfsu2SpeedMph, fontTypeNfsu2, nfsu2Gauge, nfsu2GaugeFull, shown);
+  speedBuildFrame(nfsu2ColBuf, nfsu2ColCount, kmh, ets2SpeedMph, fontTypeEts2, ets2Gauge, nfsu2GaugeFull, shown);
   speedDraw(nfsu2ColBuf, nfsu2ColCount);
   nfsu2DrawnShown = shown;
   nfsu2DrawnKmh = kmh;
@@ -9502,7 +9579,7 @@ static bool nfsmwLive() {
   if (nfsmwActive && millis() - nfsmwLastMs > NFSMW_TIMEOUT_MS) nfsmwActive = false;
   active = nfsmwActive;
   portEXIT_CRITICAL(&nfsmwMux);
-  return active && nfsmwEnabled && !(prioHiddenMask & (1u << PRIORITY_ID_NFSMW));
+  return active && ets2Enabled && !(prioHiddenMask & (1u << PRIORITY_ID_ETS2));
 }
 
 static void nfsmwSpeedNow(int& kmh, int& mphValue) {
@@ -9515,7 +9592,7 @@ static void nfsmwSpeedNow(int& kmh, int& mphValue) {
 // The number the tile draws: km/h as sent, or the mph Connect worked out from
 // the game's own speed (from km/h, like the other tiles, if none came).
 static int nfsmwShown(int kmh, int mphValue) {
-  if (!nfsmwSpeedMph) return speedShown(kmh, false);
+  if (!ets2SpeedMph) return speedShown(kmh, false);
   return mphValue >= 0 ? (mphValue > 999 ? 999 : mphValue) : speedShown(kmh, true);
 }
 
@@ -9523,7 +9600,7 @@ void nfsmwInit() {
   int kmh, mphValue;
   nfsmwSpeedNow(kmh, mphValue);
   int shown = nfsmwShown(kmh, mphValue);
-  speedBuildFrame(nfsmwColBuf, nfsmwColCount, kmh, nfsmwSpeedMph, fontTypeNfsmw, nfsmwGauge, nfsmwGaugeFull, shown);
+  speedBuildFrame(nfsmwColBuf, nfsmwColCount, kmh, ets2SpeedMph, fontTypeEts2, ets2Gauge, nfsmwGaugeFull, shown);
   speedDraw(nfsmwColBuf, nfsmwColCount);
   nfsmwDrawnShown = shown;
   nfsmwDrawnKmh = kmh;
@@ -9573,7 +9650,7 @@ static bool nfscLive() {
   if (nfscActive && millis() - nfscLastMs > NFSC_TIMEOUT_MS) nfscActive = false;
   active = nfscActive;
   portEXIT_CRITICAL(&nfscMux);
-  return active && nfscEnabled && !(prioHiddenMask & (1u << PRIORITY_ID_NFSC));
+  return active && ets2Enabled && !(prioHiddenMask & (1u << PRIORITY_ID_ETS2));
 }
 
 static void nfscSpeedNow(int& kmh, int& mphValue) {
@@ -9586,7 +9663,7 @@ static void nfscSpeedNow(int& kmh, int& mphValue) {
 // The number the tile draws: km/h as sent, or the mph Connect worked out from
 // the game's own speed (from km/h, like the other tiles, if none came).
 static int nfscShown(int kmh, int mphValue) {
-  if (!nfscSpeedMph) return speedShown(kmh, false);
+  if (!ets2SpeedMph) return speedShown(kmh, false);
   return mphValue >= 0 ? (mphValue > 999 ? 999 : mphValue) : speedShown(kmh, true);
 }
 
@@ -9594,7 +9671,7 @@ void nfscInit() {
   int kmh, mphValue;
   nfscSpeedNow(kmh, mphValue);
   int shown = nfscShown(kmh, mphValue);
-  speedBuildFrame(nfscColBuf, nfscColCount, kmh, nfscSpeedMph, fontTypeNfsc, nfscGauge, nfscGaugeFull, shown);
+  speedBuildFrame(nfscColBuf, nfscColCount, kmh, ets2SpeedMph, fontTypeEts2, ets2Gauge, nfscGaugeFull, shown);
   speedDraw(nfscColBuf, nfscColCount);
   nfscDrawnShown = shown;
   nfscDrawnKmh = kmh;
@@ -9628,24 +9705,87 @@ bool nfscPriorityTick() {
   return true;
 }
 
+// All six games share one priority slot. During a focus change the newest
+// valid packet wins until the old source's stop message arrives.
+static uint8_t gaugeShownSource = 255;
+static bool gaugeWasActive = false;
+static int gaugeDrawnSpeed = -1, gaugeDrawnValue = -1;
+static bool gaugeDrawnMph = false;
+
+static uint8_t gaugeSource() {
+  if (!ets2Enabled || (prioHiddenMask & (1u << PRIORITY_ID_ETS2))) return 255;
+  uint8_t selected = 255; uint32_t bestAge = UINT32_MAX, now = millis();
+  auto consider = [&](bool live, uint32_t updated, uint8_t source) {
+    uint32_t age = now - updated;
+    if (live && age < bestAge) { bestAge = age; selected = source; }
+  };
+  consider(ets2Live(), lastEts2Ms, 0);
+  consider(assettoLive(), assettoLastMs, 1);
+  consider(nfsu2Live(), nfsu2LastMs, 2);
+  consider(nfsmwLive(), nfsmwLastMs, 3);
+  consider(nfscLive(), nfscLastMs, 4);
+  consider(beamngLive(), beamngLastMs, 5);
+  return selected;
+}
+static void gaugeRead(uint8_t source, int& speed, int& shown) {
+  int mph = -1;
+  switch (source) {
+    case 0: speed = ets2Speed; shown = speedShown(speed, ets2SpeedMph); break;
+    case 1: speed = assettoSpeedNow(); shown = speedShown(speed, ets2SpeedMph); break;
+    case 2: nfsu2SpeedNow(speed, mph); shown = nfsu2Shown(speed, mph); break;
+    case 3: nfsmwSpeedNow(speed, mph); shown = nfsmwShown(speed, mph); break;
+    case 4: nfscSpeedNow(speed, mph); shown = nfscShown(speed, mph); break;
+    default: speed = beamngSpeedNow(); shown = speedShown(speed, ets2SpeedMph); break;
+  }
+}
+static void gaugeDraw(uint8_t source) {
+  switch (source) {
+    case 0: ets2Init(); break; case 1: assettoInit(); break;
+    case 2: nfsu2Init(); break; case 3: nfsmwInit(); break; case 4: nfscInit(); break;
+    case 5: beamngInit(); break;
+  }
+  gaugeRead(source, gaugeDrawnSpeed, gaugeDrawnValue);
+  gaugeDrawnMph = ets2SpeedMph;
+  gaugeShownSource = source;
+}
+static bool gaugePriorityTick() {
+  uint8_t source = gaugeSource();
+  if (source == 255) {
+    if (gaugeWasActive) {
+      gaugeWasActive = false; gaugeShownSource = 255;
+      if (strcmp(gLivePrio, "ets2") == 0) resumeCircuitTileFromPriority();
+    }
+    return false;
+  }
+  if (!gaugeWasActive) {
+    gaugeWasActive = true; beginC2PCapture(); gaugeDraw(source);
+    finishC2PTransition(tileTransEts2, tileTransSpd[TRSPD_ETS2]);
+    return true;
+  }
+  int speed, shown; gaugeRead(source, speed, shown);
+  if (source != gaugeShownSource || speed != gaugeDrawnSpeed || shown != gaugeDrawnValue ||
+      gaugeDrawnMph != ets2SpeedMph || strcmp(gLivePrio, "ets2") != 0) gaugeDraw(source);
+  return true;
+}
+
 // Keep the original tile predicates in one place for both scheduling modes.
 static bool priorityActivityLive(uint8_t id) {
   switch (id) {
     case PRIORITY_ID_NOTIF: return notifActive && !webAccessAlertActive;
     case PRIORITY_ID_WEB: return notifActive && webAccessAlertActive;
-    case PRIORITY_ID_ETS2: return ets2Live();
+    case PRIORITY_ID_ETS2: return gaugeSource() != 255;
     case PRIORITY_ID_VOICEMEETER: return vmLive();
-    case PRIORITY_ID_BROWSER_DOWNLOADS: return browserDownloadsLive();
-    case PRIORITY_ID_QBIT: return qbitLive();
+    case PRIORITY_ID_BROWSER_DOWNLOADS: return browserDownloadsLive() || qbitLive();
+    case PRIORITY_ID_QBIT: return false; // retained as a hidden legacy order slot
     case PRIORITY_ID_BAMBU: return bambuLive();
     case PRIORITY_ID_OBS: return obsLive();
-    case PRIORITY_ID_BEAMNG: return beamngLive();
-    case PRIORITY_ID_ASSETTO: return assettoLive();
+    case PRIORITY_ID_BEAMNG: return false;
+    case PRIORITY_ID_ASSETTO: return false;
     case PRIORITY_ID_GAMEFPS: return gameFpsLive();
     case PRIORITY_ID_VOLUME: return volumeLive();
-    case PRIORITY_ID_NFSU2: return nfsu2Live();
-    case PRIORITY_ID_NFSMW: return nfsmwLive();
-    case PRIORITY_ID_NFSC: return nfscLive();
+    case PRIORITY_ID_NFSU2: return false;
+    case PRIORITY_ID_NFSMW: return false;
+    case PRIORITY_ID_NFSC: return false;
     case PRIORITY_ID_LOW_BATTERY: return lowBatteryAllowed() && (int32_t)(batteryAlertUntilMs - millis()) > 0;
     case PRIORITY_ID_NOWPLAYING: return npPriorityLive();
     case PRIORITY_ID_STOPWATCH: return swRunning;
@@ -10346,16 +10486,19 @@ static bool initPriorityDisplay(uint8_t id) {
         if (notifActive && webAccessAlertActive) { notifInit(); return true; }
         break;
       case PRIORITY_ID_ETS2:
-        if (ets2Live()) { ets2Init(); return true; }
+        { uint8_t source = gaugeSource(); if (source != 255) { gaugeDraw(source); return true; } }
         break;
       case PRIORITY_ID_VOICEMEETER:
         if (vmLive()) { vmDrawLatestFrame(); return true; }
         break;
       case PRIORITY_ID_BROWSER_DOWNLOADS:
-        if (browserDownloadsLive()) { browserDownloadsDraw(); return true; }
+        if (browserDownloadsLive() || qbitLive()) {
+          bool browser = browserDownloadsLive(), torrent = qbitLive();
+          uint8_t source = downloadsPriority == 1 ? (torrent ? 1 : 0) : (browser ? 0 : 1);
+          downloadsShownSource = source; if (source == 1) qbitDraw(); else browserDownloadsDraw(); return true;
+        }
         break;
       case PRIORITY_ID_QBIT:
-        if (qbitLive()) { qbitDraw(); return true; }
         break;
       case PRIORITY_ID_BAMBU:
         if (bambuLive()) { bambuDraw(); return true; }
@@ -10364,10 +10507,8 @@ static bool initPriorityDisplay(uint8_t id) {
         if (obsLive()) { obsInit(); return true; }
         break;
       case PRIORITY_ID_BEAMNG:
-        if (beamngLive()) { beamngInit(); return true; }
         break;
       case PRIORITY_ID_ASSETTO:
-        if (assettoLive()) { assettoInit(); return true; }
         break;
       case PRIORITY_ID_GAMEFPS:
         if (gameFpsLive()) { gameFpsInit(); return true; }
@@ -10376,13 +10517,10 @@ static bool initPriorityDisplay(uint8_t id) {
         if (volumeLive()) { volumeInit(); return true; }
         break;
       case PRIORITY_ID_NFSU2:
-        if (nfsu2Live()) { nfsu2Init(); return true; }
         break;
       case PRIORITY_ID_NFSMW:
-        if (nfsmwLive()) { nfsmwInit(); return true; }
         break;
       case PRIORITY_ID_NFSC:
-        if (nfscLive()) { nfscInit(); return true; }
         break;
       case PRIORITY_ID_LOW_BATTERY:
         if (lowBatteryAllowed() &&
@@ -10822,7 +10960,10 @@ static bool previewDraw(const char* key) {
     return true;
   }
   if (strcmp(key, "ets2") == 0) {
-    previewSpeed(ets2Live(), ets2Speed, -1, ets2SpeedMph, fontTypeEts2, ets2Gauge, ets2GaugeFull);
+    uint8_t source = gaugeSource(); int speed = 0, shown = -1;
+    if (source != 255) gaugeRead(source, speed, shown);
+    uint16_t full = source == 1 ? assettoGaugeFull : source == 2 ? nfsu2GaugeFull : source == 3 ? nfsmwGaugeFull : source == 4 ? nfscGaugeFull : source == 5 ? beamngGaugeFull : ets2GaugeFull;
+    previewSpeed(source != 255, speed, shown, ets2SpeedMph, fontTypeEts2, ets2Gauge, full);
     return true;
   }
   if (strcmp(key, "beamng") == 0) {
@@ -11263,6 +11404,7 @@ void loadSettings() {
   beamngEnabled = cfgBool("beamngEn", false);
   assettoEnabled = cfgBool("assettoEn", false);
   qbitEnabled = cfgBool("qbitEn", false);
+  downloadsPriority = cfgU8("dlPriority", 0); if (downloadsPriority > 1) downloadsPriority = 0;
   bambuEnabled = cfgBool("bambuEn", false);
   volumeAdaptiveIcon = cfgBool("volAdaptive", true);
   volumeDurationSec = cfgU8("volDuration", 3);
@@ -11365,8 +11507,12 @@ void loadSettings() {
   iconSelNpPaused   = cfgU8("iconSelNpP",  0);
   iconSelNpSpotify  = cfgU8("iconSelNpSp", 0);
   if (iconSelNpSpotify > ICON_CATALOG_COUNT) iconSelNpSpotify = 0;
+  iconSelNpLiked = cfgU8("iconSelNpLike", 0);
+  if (iconSelNpLiked > ICON_CATALOG_COUNT) iconSelNpLiked = 0;
+  npShowLiked = cfgBool("npShowLiked", false);
+  npTapLike = cfgBool("npTapLike", false);
   npSourceMode = cfgU8("npSource", 0);
-  if (npSourceMode > 2) npSourceMode = 0;
+  if (npSourceMode > 1) npSourceMode = 0;
   iconSelPressure   = cfgU8("iconSelPress", 0);
   iconSelCurrency   = cfgU8("iconSelCurr",  0);
   iconSelIp         = cfgU8("iconSelIp",    0);
@@ -11678,6 +11824,10 @@ void loadSettings() {
     tileHiddenMask |= (1u << ITEM_COUNTDOWN);
     prioInitSave = true;
   }
+  if (!cfgBool("dlMergeInit", false)) { migrateDownloadsTiles(); prioInitSave = true; }
+  else { prioHiddenMask |= (1u << PRIORITY_ID_QBIT); qbitEnabled = browserDownloadsEnabled; barStyleQbit = barStyleBrowserDownloads; }
+  if (!cfgBool("gaugeMerge", false) || !cfgBool("gaugeBeam", false)) { migrateGaugeTiles(); prioInitSave = true; }
+  else { prioHiddenMask |= GAUGE_LEGACY_MASK; assettoEnabled = nfsu2Enabled = nfsmwEnabled = nfscEnabled = beamngEnabled = ets2Enabled; }
   if ((prioInitSave && !gCfgPackDamaged) || gCfgPackRecovered) saveSettingsDeferred();
   applyTileHiddenMask();
   { uint8_t level = cfgU8("bright", BRIGHTNESS); curBrightness = level <= 16 ? level : BRIGHTNESS; }
@@ -12587,6 +12737,7 @@ void handleSettings() {
   if (server.hasArg("iconSelNpMusic")) { int v = server.arg("iconSelNpMusic").toInt(); if (v >= 0 && v <= (int)ICON_CATALOG_COUNT) { if ((uint8_t)v != iconSelNpMusic) iconSelTouched = true; iconSelNpMusic = (uint8_t)v; } }
   if (server.hasArg("iconSelNpVideo")) { int v = server.arg("iconSelNpVideo").toInt(); if (v >= 0 && v <= (int)ICON_CATALOG_COUNT) { if ((uint8_t)v != iconSelNpVideo) iconSelTouched = true; iconSelNpVideo = (uint8_t)v; } }
   if (server.hasArg("iconSelNpSpotify")) { int v = server.arg("iconSelNpSpotify").toInt(); if (v >= 0 && v <= (int)ICON_CATALOG_COUNT) { iconSelNpSpotify = (uint8_t)v; iconSelTouched = true; } }
+  if (server.hasArg("iconSelNpLiked")) { int v = server.arg("iconSelNpLiked").toInt(); if (v >= 0 && v <= (int)ICON_CATALOG_COUNT) { iconSelNpLiked = (uint8_t)v; iconSelTouched = true; } }
   if (server.hasArg("iconSelNpPaused")) { int v = server.arg("iconSelNpPaused").toInt(); if (v >= 0 && v <= (int)ICON_CATALOG_COUNT) { if ((uint8_t)v != iconSelNpPaused) iconSelTouched = true; iconSelNpPaused = (uint8_t)v; } }
   if (server.hasArg("iconSelPress")) { int v = server.arg("iconSelPress").toInt(); if (v >= 0 && v <= (int)ICON_CATALOG_COUNT) { if ((uint8_t)v != iconSelPressure)   iconSelTouched = true; iconSelPressure   = (uint8_t)v; } }
   if (server.hasArg("iconSelCurr"))  { int v = server.arg("iconSelCurr").toInt();  if (v >= 0 && v <= (int)ICON_CATALOG_COUNT) { if ((uint8_t)v != iconSelCurrency)   iconSelTouched = true; iconSelCurrency   = (uint8_t)v; } }
@@ -13231,7 +13382,7 @@ void handleTileHidden() {
     if (v < 0 || v > 0x7FFFFFFFL) { server.send(400, "text/plain", "Masca invalida"); return; }
     nextPrioMask = (uint32_t)v;
   }
-  tileHiddenMask = nextMask; prioHiddenMask = nextPrioMask;
+  tileHiddenMask = nextMask; prioHiddenMask = nextPrioMask | (1u << PRIORITY_ID_QBIT) | GAUGE_LEGACY_MASK;
   // The reminder's text belongs to this tile, and should not reappear when
   // the user explicitly removes it and adds it back later.
   bool reminderRemoved = !(previousMask & (1u << ITEM_MEMENTO)) && (tileHiddenMask & (1u << ITEM_MEMENTO));
@@ -13787,6 +13938,9 @@ void handleState() {
   json += assettoEnabled ? "true" : "false";
   json += ",\"qbitEnabled\":";
   json += qbitEnabled ? "true" : "false";
+  json += ",\"downloadsMerged\":true,\"downloadsPriority\":"; json += downloadsPriority;
+  json += ",\"gaugeMerged\":true";
+  json += ",\"gaugeBeamMerged\":true";
   json += ",\"bambuEnabled\":";
   json += bambuEnabled ? "true" : "false";
   json += ",\"abMode\":";
@@ -13923,6 +14077,9 @@ void handleState() {
   json += iconSelNpPaused;
   json += ",\"iconSelNpSpotify\":";
   json += iconSelNpSpotify;
+  json += ",\"iconSelNpLiked\":"; json += iconSelNpLiked;
+  json += ",\"npShowLiked\":"; json += npShowLiked ? "true" : "false";
+  json += ",\"npTapLike\":"; json += npTapLike ? "true" : "false";
   json += ",\"npSourceMode\":";
   json += npSourceMode;
   json += ",\"iconSelPressure\":";
@@ -14996,8 +15153,26 @@ void handleBackupRestore() {
   if (s.containsKey("webAlLogin"))        webAlertLogin  = s["webAlLogin"].as<bool>();
   if (s.containsKey("webAlNet"))          webAlertNet    = s["webAlNet"].as<bool>();
   if (s.containsKey("ets2Enabled"))       ets2Enabled = s["ets2Enabled"].as<bool>();
+  if (s.containsKey("beamngEnabled")) beamngEnabled = s["beamngEnabled"].as<bool>();
+  if (s.containsKey("assettoEnabled")) assettoEnabled = s["assettoEnabled"].as<bool>();
+  if (s.containsKey("nfsu2Enabled")) nfsu2Enabled = s["nfsu2Enabled"].as<bool>();
+  if (s.containsKey("nfsmwEnabled")) nfsmwEnabled = s["nfsmwEnabled"].as<bool>();
+  if (s.containsKey("nfscEnabled")) nfscEnabled = s["nfscEnabled"].as<bool>();
   if (s.containsKey("voicemeeterEnabled")) voicemeeterEnabled = s["voicemeeterEnabled"].as<bool>();
   if (s.containsKey("browserDownloadsEnabled")) browserDownloadsEnabled = s["browserDownloadsEnabled"].as<bool>();
+  if (s.containsKey("qbitEnabled")) qbitEnabled = s["qbitEnabled"].as<bool>();
+  if (s.containsKey("downloadsPriority")) {
+    int value = s["downloadsPriority"].as<int>();
+    if (value >= 0 && value <= 1) downloadsPriority = value;
+  }
+  if (s.containsKey("bdBarStyle")) {
+    int value = s["bdBarStyle"].as<int>();
+    if (value >= 0 && value < BAR_STYLE_COUNT) barStyleBrowserDownloads = value;
+  }
+  if (s.containsKey("qbitBarStyle")) {
+    int value = s["qbitBarStyle"].as<int>();
+    if (value >= 0 && value < BAR_STYLE_COUNT) barStyleQbit = value;
+  }
   if (s.containsKey("bambuEnabled")) bambuEnabled = s["bambuEnabled"].as<bool>();
   if (s.containsKey("obsEnabled"))        obsEnabled = s["obsEnabled"].as<bool>();
   if (s.containsKey("obsShowElapsed"))    obsShowElapsed = s["obsShowElapsed"].as<bool>();
@@ -15047,7 +15222,10 @@ void handleBackupRestore() {
   restoreIcon("iconSelNpVideo",  iconSelNpVideo);
   restoreIcon("iconSelNpPaused", iconSelNpPaused);
   restoreIcon("iconSelNpSpotify", iconSelNpSpotify);
-  if (s.containsKey("npSourceMode")) { int v = s["npSourceMode"].as<int>(); if (v >= 0 && v <= 2) npSourceMode = (uint8_t)v; }
+  restoreIcon("iconSelNpLiked", iconSelNpLiked);
+  if (s.containsKey("npShowLiked")) npShowLiked = s["npShowLiked"].as<bool>();
+  if (s.containsKey("npTapLike")) npTapLike = s["npTapLike"].as<bool>();
+  if (s.containsKey("npSourceMode")) { int v = s["npSourceMode"].as<int>(); if (v >= 0 && v <= 1) npSourceMode = (uint8_t)v; }
   restoreIcon("iconSelPressure", iconSelPressure);
   restoreIcon("iconSelCurrency", iconSelCurrency);
   restoreIcon("iconSelIp",       iconSelIp);
@@ -15221,6 +15399,30 @@ void handleBackupRestore() {
     if (!ssAnimValid(ssAnimSelected)) ssAnimSelected = SS_ANIM_RANDOM;
   }
 
+  if (s.containsKey("prioHidden")) {
+    auto restoreGauge = [&](const char* prefix, bool& mph, uint8_t& style, uint16_t& full) {
+      String k = String(prefix) + "Mph"; if (s.containsKey(k)) mph = s[k].as<bool>();
+      k = String(prefix) + "Gauge"; if (s.containsKey(k)) style = constrain(s[k].as<int>(), 0, SPEED_GAUGE_COUNT - 1);
+      k = String(prefix) + "GaugeFull"; if (s.containsKey(k)) full = constrain(s[k].as<int>(), SPEED_GAUGE_FULL_MIN, SPEED_GAUGE_FULL_MAX);
+    };
+    restoreGauge("ets2", ets2SpeedMph, ets2Gauge, ets2GaugeFull);
+    restoreGauge("beamng", beamngSpeedMph, beamngGauge, beamngGaugeFull);
+    restoreGauge("assetto", assettoSpeedMph, assettoGauge, assettoGaugeFull);
+    restoreGauge("nfsu2", nfsu2SpeedMph, nfsu2Gauge, nfsu2GaugeFull);
+    restoreGauge("nfsmw", nfsmwSpeedMph, nfsmwGauge, nfsmwGaugeFull);
+    restoreGauge("nfsc", nfscSpeedMph, nfscGauge, nfscGaugeFull);
+    if (!(s["downloadsMerged"] | false)) migrateDownloadsTiles();
+    else {
+      prioHiddenMask |= (1u << PRIORITY_ID_QBIT);
+      qbitEnabled = browserDownloadsEnabled;
+      barStyleQbit = barStyleBrowserDownloads;
+    }
+    if (!(s["gaugeMerged"] | false) || !(s["gaugeBeamMerged"] | false)) migrateGaugeTiles();
+    else {
+      prioHiddenMask |= GAUGE_LEGACY_MASK;
+      assettoEnabled = nfsu2Enabled = nfsmwEnabled = nfscEnabled = beamngEnabled = ets2Enabled;
+    }
+  }
   // The item list and the masks both came out of the same backup; this is where
   // they are finally judged against each other.
   applyTileHiddenMask();
@@ -15678,15 +15880,44 @@ static bool nowPlayingOnScreen() {
   return gLiveTileId == ITEM_NOW_PLAYING || strcmp(gLivePrio, "nowplaying") == 0;
 }
 
+// Keep each source independently so a stopped or expired preferred source can
+// immediately fall back to the other without waiting for its next update.
+static void reconcileNowPlayingSources() {
+  const uint32_t now = millis();
+  if (npConnectSource.active && (uint32_t)(now - npConnectSource.updated) > NOW_PLAYING_TIMEOUT_MS) npConnectSource.active = false;
+  if (npSpotifySource.active && (uint32_t)(now - npSpotifySource.updated) > 60000UL) npSpotifySource.active = false;
+  uint8_t selected = npSourceMode == 1
+    ? (npSpotifySource.active ? 1 : npConnectSource.active ? 0 : 255)
+    : (npConnectSource.active ? 0 : npSpotifySource.active ? 1 : 255);
+  if (selected == 255) {
+    npSelectedSource = 255;
+    if (nowPlayingActive) npStopRequested = true;
+    return;
+  }
+  const NowPlayingSource& source = selected == 0 ? npConnectSource : npSpotifySource;
+  bool changed = selected != npSelectedSource || strcmp(nowArtist, source.artist) || strcmp(nowTitle, source.title) ||
+                 npIsVideoSource != source.video || npIsPaused != source.paused || npIsLiked != source.liked;
+  bool wasActive = nowPlayingActive;
+  npStopRequested = false; lastNowPlayingMs = source.updated;
+  if (!changed && wasActive) return;
+  npSelectedSource = selected;
+  strlcpy(nowArtist, source.artist, sizeof(nowArtist));
+  strlcpy(nowTitle, source.title, sizeof(nowTitle));
+  npIsVideoSource = source.video; npIsPaused = source.paused; npIsLiked = source.liked;
+  nowPlayingActive = true;
+  if (changed || !wasActive) rebuildNowPlayingBuf();
+  if (wasActive && changed && nowPlayingOnScreen()) requestDisplayOp(DISPLAY_OP_REFRESH_VISIBLE);
+}
+
 void handleNowPlaying() {
   if (!checkAuth()) return;
-  if (npSourceMode != 0) { server.send(200, "text/plain", "IGNORED"); return; }
 
   // Playback stopped, said as it happens rather than left to the timeout. It is
   // the one thing arriving here that is not a reason to light the panel, so
   // noteActivity() waits until the update below.
   if (server.arg("state") == "stopped") {
-    if (nowPlayingActive) npStopRequested = true;
+    npConnectSource.active = false;
+    reconcileNowPlayingSources();
     server.send(200, "text/plain", "OK");
     return;
   }
@@ -15695,50 +15926,35 @@ void handleNowPlaying() {
   bool updated = false;
   // "paused" is playback held while Octoglow Connect keeps the tile up. Anything
   // else, including saying nothing, is playing.
-  bool wasPaused = npIsPaused;
-  npIsPaused = server.arg("state") == "paused";
-  // Kept to tell a new song from the same one arriving again.
-  char previousText[sizeof(nowPlayingBuf)];
-  snprintf(previousText, sizeof(previousText), "%s", nowPlayingBuf);
-  bool wasActive = nowPlayingActive;
-  bool wasVideo  = npIsVideoSource;
+  bool paused = server.arg("state") == "paused";
 
   // Optional playback-source classification from Octoglow Connect: "video"
   // or "music" (anything else / missing => treat as music/unknown).
   if (server.hasArg("kind")) {
-    npIsVideoSource = (server.arg("kind") == "video");
+    npConnectSource.video = (server.arg("kind") == "video");
   }
 
   if (server.hasArg("artist") && server.hasArg("title")) {
-    server.arg("artist").toCharArray(nowArtist, sizeof(nowArtist));
-    server.arg("title").toCharArray(nowTitle,  sizeof(nowTitle));
-    rebuildNowPlayingBuf();
+    server.arg("artist").toCharArray(npConnectSource.artist, sizeof(npConnectSource.artist));
+    server.arg("title").toCharArray(npConnectSource.title, sizeof(npConnectSource.title));
     updated = true;
   } else if (server.hasArg("text")) {
 
     String txt = server.arg("text");
     int sep = txt.indexOf(" - ");
     if (sep >= 0) {
-      txt.substring(0, sep).toCharArray(nowArtist, sizeof(nowArtist));
-      txt.substring(sep + 3).toCharArray(nowTitle,  sizeof(nowTitle));
+      txt.substring(0, sep).toCharArray(npConnectSource.artist, sizeof(npConnectSource.artist));
+      txt.substring(sep + 3).toCharArray(npConnectSource.title, sizeof(npConnectSource.title));
     } else {
-      txt.toCharArray(nowArtist, sizeof(nowArtist));
-      nowTitle[0] = '\0';
+      txt.toCharArray(npConnectSource.artist, sizeof(npConnectSource.artist));
+      npConnectSource.title[0] = '\0';
     }
-    rebuildNowPlayingBuf();
     updated = true;
   }
   if (updated) {
-    npStopRequested = false;
-    lastNowPlayingMs = millis();
-    nowPlayingActive = true;
-    // A different song takes the panel straight away instead of waiting for the
-    // old one to finish crossing it. The same text arriving again is the
-    // keep-alive, which must leave the scroll where it is.
-    bool changed = strcmp(previousText, nowPlayingBuf) != 0 || npIsVideoSource != wasVideo || npIsPaused != wasPaused;
-    if (wasActive && changed && nowPlayingOnScreen()) {
-      requestDisplayOp(DISPLAY_OP_REFRESH_VISIBLE);
-    }
+    npConnectSource.paused = paused;
+    npConnectSource.updated = millis(); npConnectSource.active = true;
+    reconcileNowPlayingSources();
     server.send(200, "text/plain", "OK");
   } else {
     server.send(400, "text/plain", "Lipseste artist/title sau text");
@@ -15812,7 +16028,7 @@ void handleNpVisualizer(){
 }
 void handleNpLevels(){
  if(!checkAuth())return;
- if(npSourceMode != 0){server.send(200,"text/plain","IGNORED");return;}
+ if(npSelectedSource != 0){server.send(200,"text/plain","IGNORED");return;}
  String hex=server.arg("levels");uint8_t values[8];
  if(hex.length()!=16){server.send(400,"text/plain","Invalid levels");return;}
  for(int i=0;i<8;i++){int a=toupper(hex[i*2]),b=toupper(hex[i*2+1]);a=a>='0'&&a<='9'?a-'0':a>='A'&&a<='F'?a-'A'+10:-1;b=b>='0'&&b<='9'?b-'0':b>='A'&&b<='F'?b-'A'+10:-1;if(a<0||b<0){server.send(400,"text/plain","Invalid levels");return;}values[i]=(a<<4)|b;}
@@ -16163,9 +16379,14 @@ void handleNotifState() {
 
 void handleEts2Speed() {
   if (!checkAuth()) return;
-  if (!ets2Enabled) {
+  if (!ets2Enabled || (prioHiddenMask & (1u << PRIORITY_ID_ETS2))) {
     server.send(200, "text/plain", "DISABLED");
     return;
+  }
+  if (server.hasArg("active") && server.arg("active") == "0") {
+    ets2Active = false; ets2LastSpeed = -1;
+    requestDisplayOp(DISPLAY_OP_REFRESH_VISIBLE);
+    server.send(200, "text/plain", "OK"); return;
   }
   if (server.hasArg("speed")) {
     int spd = server.arg("speed").toInt();
@@ -16175,7 +16396,7 @@ void handleEts2Speed() {
     lastEts2Ms = millis();
     if (!ets2Active) {
       ets2Active = true;
-      requestDisplayOp(DISPLAY_OP_START_ETS2);
+      requestDisplayOp(DISPLAY_OP_REFRESH_VISIBLE);
     }
 
     if (spd > ETS2_SPEED_LIMIT) {
@@ -16195,13 +16416,15 @@ void handleEts2Speed() {
 void handleEts2Toggle() {
   if (!checkAuth()) return;
   if (server.hasArg("enabled")) {
-    ets2Enabled = (server.arg("enabled") == "1");
-    if (!ets2Enabled && ets2Active) {
-
-      ets2Active = false;
-      ets2Speed = 0;
-      ets2LastSpeed = -1;
-      requestDisplayOp(DISPLAY_OP_STOP_ETS2);
+    ets2Enabled = assettoEnabled = nfsu2Enabled = nfsmwEnabled = nfscEnabled = beamngEnabled = (server.arg("enabled") == "1");
+    if (!ets2Enabled) {
+      ets2Active = false; ets2Speed = 0; ets2LastSpeed = -1;
+      portENTER_CRITICAL(&beamngMux); beamngActive = false; portEXIT_CRITICAL(&beamngMux);
+      portENTER_CRITICAL(&assettoMux); assettoActive = false; portEXIT_CRITICAL(&assettoMux);
+      portENTER_CRITICAL(&nfsu2Mux); nfsu2Active = false; portEXIT_CRITICAL(&nfsu2Mux);
+      portENTER_CRITICAL(&nfsmwMux); nfsmwActive = false; portEXIT_CRITICAL(&nfsmwMux);
+      portENTER_CRITICAL(&nfscMux); nfscActive = false; portEXIT_CRITICAL(&nfscMux);
+      requestDisplayOp(DISPLAY_OP_REFRESH_VISIBLE);
     }
     saveSettingsDeferred();
     server.send(200, "text/plain", "OK");
@@ -16222,6 +16445,20 @@ void handleEts2State() {
   server.send(200, "application/json", json);
 }
 
+void handleGaugeState() {
+  if (!checkAuth()) return;
+  uint8_t source = gaugeSource(); int speed = 0, shown = 0;
+  if (source != 255) gaugeRead(source, speed, shown);
+  const char* names[] = {"ets2", "assetto", "nfsu2", "nfsmw", "nfsc", "beamng"};
+  String json = "{\"enabled\":" + String(ets2Enabled ? "true" : "false") +
+    ",\"active\":" + String(source != 255 ? "true" : "false") +
+    ",\"source\":\"" + String(source < 6 ? names[source] : "") + "\"" +
+    ",\"speed\":" + String(speed) + ",\"shown\":" + String(shown) +
+    ",\"mph\":" + String(ets2SpeedMph ? "true" : "false") + "}";
+  server.sendHeader("Cache-Control", "no-store");
+  server.send(200, "application/json", json);
+}
+
 // BEAMNG.DRIVE HANDLERS
 
 // POST /beamngspeed - from Octoglow Connect, out of BeamNG.drive's OutGauge:
@@ -16229,7 +16466,7 @@ void handleEts2State() {
 //   active=0       the packets stopped (or the vehicle stands still): down at once
 void handleBeamngSpeed() {
   if (!checkAuth()) return;
-  if (!beamngEnabled) {
+  if (!ets2Enabled || (prioHiddenMask & (1u << PRIORITY_ID_ETS2))) {
     server.send(200, "text/plain", "DISABLED");
     return;
   }
@@ -16257,19 +16494,7 @@ void handleBeamngSpeed() {
 }
 
 void handleBeamngToggle() {
-  if (!checkAuth()) return;
-  if (!server.hasArg("enabled")) {
-    server.send(400, "text/plain", "Lipseste enabled");
-    return;
-  }
-  beamngEnabled = server.arg("enabled") == "1";
-  if (!beamngEnabled) {
-    portENTER_CRITICAL(&beamngMux);
-    beamngActive = false;
-    portEXIT_CRITICAL(&beamngMux);
-  }
-  saveSettingsDeferred();
-  server.send(200, "text/plain", "OK");
+  handleEts2Toggle();
 }
 
 // GET /beamngstate - the small state the Tile Manager line and Connect read.
@@ -16280,8 +16505,8 @@ void handleBeamngState() {
   String json = "{\"enabled\":" + String(beamngEnabled ? "true" : "false") +
                 ",\"active\":" + String(active ? "true" : "false") +
                 ",\"speed\":" + String(active ? kmh : 0) +
-                ",\"mph\":" + String(beamngSpeedMph ? "true" : "false") +
-                ",\"shown\":" + String(active ? speedShown(kmh, beamngSpeedMph) : 0) + "}";
+                ",\"mph\":" + String(ets2SpeedMph ? "true" : "false") +
+                ",\"shown\":" + String(active ? speedShown(kmh, ets2SpeedMph) : 0) + "}";
   server.sendHeader("Cache-Control", "no-store");
   server.send(200, "application/json", json);
 }
@@ -16291,7 +16516,7 @@ void handleBeamngState() {
 // Whether Connect has anything to read the game for: the tile is switched on
 // and in the Tile Manager. With either missing it leaves the game alone.
 static bool assettoWanted() {
-  return assettoEnabled && !(prioHiddenMask & (1u << PRIORITY_ID_ASSETTO));
+  return ets2Enabled && !(prioHiddenMask & (1u << PRIORITY_ID_ETS2));
 }
 
 // POST /assettospeed - from Octoglow Connect, out of Assetto Corsa's shared memory:
@@ -16332,19 +16557,7 @@ void handleAssettoSpeed() {
 }
 
 void handleAssettoToggle() {
-  if (!checkAuth()) return;
-  if (!server.hasArg("enabled")) {
-    server.send(400, "text/plain", "Lipseste enabled");
-    return;
-  }
-  assettoEnabled = server.arg("enabled") == "1";
-  if (!assettoEnabled) {
-    portENTER_CRITICAL(&assettoMux);
-    assettoActive = false;
-    portEXIT_CRITICAL(&assettoMux);
-  }
-  saveSettingsDeferred();
-  server.send(200, "text/plain", "OK");
+  handleEts2Toggle();
 }
 
 // GET /assettostate - the small state the Tile Manager line and Connect read.
@@ -16357,8 +16570,8 @@ void handleAssettoState() {
                 ",\"wanted\":" + String(assettoWanted() ? "true" : "false") +
                 ",\"active\":" + String(active ? "true" : "false") +
                 ",\"speed\":" + String(active ? kmh : 0) +
-                ",\"mph\":" + String(assettoSpeedMph ? "true" : "false") +
-                ",\"shown\":" + String(active ? speedShown(kmh, assettoSpeedMph) : 0) + "}";
+                ",\"mph\":" + String(ets2SpeedMph ? "true" : "false") +
+                ",\"shown\":" + String(active ? speedShown(kmh, ets2SpeedMph) : 0) + "}";
   server.sendHeader("Cache-Control", "no-store");
   server.send(200, "application/json", json);
 }
@@ -16368,7 +16581,7 @@ void handleAssettoState() {
 // Whether Connect has anything to read the game for: the tile is switched on
 // and in the Tile Manager. With either missing it leaves the game alone.
 static bool nfsu2Wanted() {
-  return nfsu2Enabled && !(prioHiddenMask & (1u << PRIORITY_ID_NFSU2));
+  return ets2Enabled && !(prioHiddenMask & (1u << PRIORITY_ID_ETS2));
 }
 
 // POST /nfsu2speed - from Octoglow Connect, out of SPEED2.EXE's memory:
@@ -16410,19 +16623,7 @@ void handleNfsu2Speed() {
 }
 
 void handleNfsu2Toggle() {
-  if (!checkAuth()) return;
-  if (!server.hasArg("enabled")) {
-    server.send(400, "text/plain", "Lipseste enabled");
-    return;
-  }
-  nfsu2Enabled = server.arg("enabled") == "1";
-  if (!nfsu2Enabled) {
-    portENTER_CRITICAL(&nfsu2Mux);
-    nfsu2Active = false;
-    portEXIT_CRITICAL(&nfsu2Mux);
-  }
-  saveSettingsDeferred();
-  server.send(200, "text/plain", "OK");
+  handleEts2Toggle();
 }
 
 // GET /nfsu2state - the small state the Tile Manager line and Connect read.
@@ -16436,7 +16637,7 @@ void handleNfsu2State() {
                 ",\"wanted\":" + String(nfsu2Wanted() ? "true" : "false") +
                 ",\"active\":" + String(active ? "true" : "false") +
                 ",\"speed\":" + String(active ? kmh : 0) +
-                ",\"mph\":" + String(nfsu2SpeedMph ? "true" : "false") +
+                ",\"mph\":" + String(ets2SpeedMph ? "true" : "false") +
                 ",\"shown\":" + String(active ? nfsu2Shown(kmh, mphValue) : 0) + "}";
   server.sendHeader("Cache-Control", "no-store");
   server.send(200, "application/json", json);
@@ -16447,7 +16648,7 @@ void handleNfsu2State() {
 // Whether Connect has anything to read the game for: the tile is switched on
 // and in the Tile Manager. With either missing it leaves the game alone.
 static bool nfsmwWanted() {
-  return nfsmwEnabled && !(prioHiddenMask & (1u << PRIORITY_ID_NFSMW));
+  return ets2Enabled && !(prioHiddenMask & (1u << PRIORITY_ID_ETS2));
 }
 
 // POST /nfsmwspeed - from Octoglow Connect, out of speed.exe's memory:
@@ -16489,19 +16690,7 @@ void handleNfsmwSpeed() {
 }
 
 void handleNfsmwToggle() {
-  if (!checkAuth()) return;
-  if (!server.hasArg("enabled")) {
-    server.send(400, "text/plain", "Lipseste enabled");
-    return;
-  }
-  nfsmwEnabled = server.arg("enabled") == "1";
-  if (!nfsmwEnabled) {
-    portENTER_CRITICAL(&nfsmwMux);
-    nfsmwActive = false;
-    portEXIT_CRITICAL(&nfsmwMux);
-  }
-  saveSettingsDeferred();
-  server.send(200, "text/plain", "OK");
+  handleEts2Toggle();
 }
 
 // GET /nfsmwstate - the small state the Tile Manager line and Connect read.
@@ -16515,7 +16704,7 @@ void handleNfsmwState() {
                 ",\"wanted\":" + String(nfsmwWanted() ? "true" : "false") +
                 ",\"active\":" + String(active ? "true" : "false") +
                 ",\"speed\":" + String(active ? kmh : 0) +
-                ",\"mph\":" + String(nfsmwSpeedMph ? "true" : "false") +
+                ",\"mph\":" + String(ets2SpeedMph ? "true" : "false") +
                 ",\"shown\":" + String(active ? nfsmwShown(kmh, mphValue) : 0) + "}";
   server.sendHeader("Cache-Control", "no-store");
   server.send(200, "application/json", json);
@@ -16526,7 +16715,7 @@ void handleNfsmwState() {
 // Whether Connect has anything to read the game for: the tile is switched on
 // and in the Tile Manager. With either missing it leaves the game alone.
 static bool nfscWanted() {
-  return nfscEnabled && !(prioHiddenMask & (1u << PRIORITY_ID_NFSC));
+  return ets2Enabled && !(prioHiddenMask & (1u << PRIORITY_ID_ETS2));
 }
 
 // POST /nfscspeed - from Octoglow Connect, out of NFSC.exe's memory:
@@ -16568,19 +16757,7 @@ void handleNfscSpeed() {
 }
 
 void handleNfscToggle() {
-  if (!checkAuth()) return;
-  if (!server.hasArg("enabled")) {
-    server.send(400, "text/plain", "Lipseste enabled");
-    return;
-  }
-  nfscEnabled = server.arg("enabled") == "1";
-  if (!nfscEnabled) {
-    portENTER_CRITICAL(&nfscMux);
-    nfscActive = false;
-    portEXIT_CRITICAL(&nfscMux);
-  }
-  saveSettingsDeferred();
-  server.send(200, "text/plain", "OK");
+  handleEts2Toggle();
 }
 
 // GET /nfscstate - the small state the Tile Manager line and Connect read.
@@ -16594,7 +16771,7 @@ void handleNfscState() {
                 ",\"wanted\":" + String(nfscWanted() ? "true" : "false") +
                 ",\"active\":" + String(active ? "true" : "false") +
                 ",\"speed\":" + String(active ? kmh : 0) +
-                ",\"mph\":" + String(nfscSpeedMph ? "true" : "false") +
+                ",\"mph\":" + String(ets2SpeedMph ? "true" : "false") +
                 ",\"shown\":" + String(active ? nfscShown(kmh, mphValue) : 0) + "}";
   server.sendHeader("Cache-Control", "no-store");
   server.send(200, "application/json", json);
@@ -16642,6 +16819,21 @@ void handleSpeedUnit() {
     nfsmwGaugeFull = constrain(server.arg("nfsmwGaugeFull").toInt(), SPEED_GAUGE_FULL_MIN, SPEED_GAUGE_FULL_MAX);
   if (server.hasArg("nfscGaugeFull"))
     nfscGaugeFull = constrain(server.arg("nfscGaugeFull").toInt(), SPEED_GAUGE_FULL_MIN, SPEED_GAUGE_FULL_MAX);
+  // Legacy per-game settings pages operate on the shared Gauge setting.
+  if (!server.hasArg("ets2Mph")) {
+    if (server.hasArg("beamngMph")) ets2SpeedMph = beamngSpeedMph;
+    else if (server.hasArg("assettoMph")) ets2SpeedMph = assettoSpeedMph;
+    else if (server.hasArg("nfsu2Mph")) ets2SpeedMph = nfsu2SpeedMph;
+    else if (server.hasArg("nfsmwMph")) ets2SpeedMph = nfsmwSpeedMph;
+    else if (server.hasArg("nfscMph")) ets2SpeedMph = nfscSpeedMph;
+  }
+  if (!server.hasArg("ets2Gauge")) {
+    if (server.hasArg("beamngGauge")) ets2Gauge = beamngGauge;
+    else if (server.hasArg("assettoGauge")) ets2Gauge = assettoGauge;
+    else if (server.hasArg("nfsu2Gauge")) ets2Gauge = nfsu2Gauge;
+    else if (server.hasArg("nfsmwGauge")) ets2Gauge = nfsmwGauge;
+    else if (server.hasArg("nfscGauge")) ets2Gauge = nfscGauge;
+  }
   saveSettingsDeferred();
   requestDisplayOp(DISPLAY_OP_REFRESH_VISIBLE);
   server.send(200, "text/plain", "OK");
@@ -16710,12 +16902,15 @@ void handleBrowserDownloadToggle() {
     server.send(400, "text/plain", "Lipseste enabled");
     return;
   }
-  browserDownloadsEnabled = server.arg("enabled") == "1";
+  browserDownloadsEnabled = qbitEnabled = server.arg("enabled") == "1";
   if (!browserDownloadsEnabled) {
     portENTER_CRITICAL(&browserDownloadMux);
     browserDownloadActive = false;
     browserDownloadDirty = true;
     portEXIT_CRITICAL(&browserDownloadMux);
+    portENTER_CRITICAL(&qbitMux);
+    qbitActive = false;
+    portEXIT_CRITICAL(&qbitMux);
   }
   saveSettingsDeferred();
   server.send(200, "text/plain", "OK");
@@ -16744,7 +16939,7 @@ void handleBrowserDownloadState() {
 // Whether Connect has anything to ask qBittorrent for: the tile is switched on
 // and in the Tile Manager. With either missing Connect leaves qBittorrent alone.
 static bool qbitWanted() {
-  return qbitEnabled && !(prioHiddenMask & (1u << PRIORITY_ID_QBIT));
+  return qbitEnabled && !(prioHiddenMask & (1u << PRIORITY_ID_BROWSER_DOWNLOADS));
 }
 
 // POST /qbitstatus - from Octoglow Connect, out of qBittorrent's WebUI API:
@@ -16780,17 +16975,18 @@ void handleQbitStatus() {
 }
 
 void handleQbitToggle() {
+  handleBrowserDownloadToggle();
+}
+
+void handleDownloadsSettings() {
   if (!checkAuth()) return;
-  if (!server.hasArg("enabled")) {
-    server.send(400, "text/plain", "Lipseste enabled");
+  if (!server.hasArg("priority") || (server.arg("priority") != "0" && server.arg("priority") != "1")) {
+    server.send(400, "text/plain", "Invalid downloads priority");
     return;
   }
-  qbitEnabled = server.arg("enabled") == "1";
-  if (!qbitEnabled) {
-    portENTER_CRITICAL(&qbitMux);
-    qbitActive = false;
-    portEXIT_CRITICAL(&qbitMux);
-  }
+  downloadsPriority = server.arg("priority") == "1" ? 1 : 0;
+  downloadsShownSource = 255;
+  requestDisplayOp(DISPLAY_OP_REFRESH_VISIBLE);
   saveSettingsDeferred();
   server.send(200, "text/plain", "OK");
 }
@@ -17087,8 +17283,10 @@ void handleBarStyle() {
   }
   if (server.hasArg("bdBarStyle"))
     barStyleBrowserDownloads = constrain(server.arg("bdBarStyle").toInt(), 0, BAR_STYLE_COUNT - 1);
-  if (server.hasArg("qbitBarStyle"))
+  else if (server.hasArg("qbitBarStyle"))
     barStyleQbit = constrain(server.arg("qbitBarStyle").toInt(), 0, BAR_STYLE_COUNT - 1);
+  if (server.hasArg("bdBarStyle")) barStyleQbit = barStyleBrowserDownloads;
+  else if (server.hasArg("qbitBarStyle")) barStyleBrowserDownloads = barStyleQbit;
   if (server.hasArg("bambuBarStyle"))
     barStyleBambu = constrain(server.arg("bambuBarStyle").toInt(), 0, BAR_STYLE_COUNT - 1);
   saveSettingsDeferred();
@@ -17611,9 +17809,11 @@ static void registerRoutes() {
   server.on("/socialsett", HTTP_POST, handleSocialSett);
   server.on("/socialkey",  HTTP_GET,  handleSocialKey);
   server.on("/spotify/state", HTTP_GET, handleSpotifyState);
+  server.on("/spotify/credentials", HTTP_POST, handleSpotifyCredentials);
   server.on("/spotify/settings", HTTP_POST, handleSpotifySettings);
   server.on("/spotify/authorize", HTTP_POST, handleSpotifyAuthorize);
   server.on("/spotify/callback", HTTP_POST, handleSpotifyCallback);
+  server.on("/spotify/cancel", HTTP_POST, handleSpotifyCancel);
   server.on("/nowplaying", HTTP_POST, handleNowPlaying);
   server.on("/npstate",    HTTP_GET,  handleNpState);
   server.on("/npvisualizerstate",HTTP_GET,handleNpVisualizerState);
@@ -17648,6 +17848,7 @@ static void registerRoutes() {
   server.on("/ets2speed",    HTTP_POST, handleEts2Speed);
   server.on("/ets2toggle",   HTTP_POST, handleEts2Toggle);
   server.on("/ets2state",    HTTP_GET,  handleEts2State);
+  server.on("/gaugestate",   HTTP_GET,  handleGaugeState);
   server.on("/beamngspeed",  HTTP_POST, handleBeamngSpeed);
   server.on("/beamngtoggle", HTTP_POST, handleBeamngToggle);
   server.on("/beamngstate",  HTTP_GET,  handleBeamngState);
@@ -17668,6 +17869,7 @@ static void registerRoutes() {
   server.on("/voicemeeterstate",  HTTP_GET,  handleVoicemeeterState);
   server.on("/browserdownload",       HTTP_POST, handleBrowserDownload);
   server.on("/browserdownloadtoggle", HTTP_POST, handleBrowserDownloadToggle);
+  server.on("/downloadsettings", HTTP_POST, handleDownloadsSettings);
   server.on("/browserdownloadstate",  HTTP_GET,  handleBrowserDownloadState);
   server.on("/qbitstatus",            HTTP_POST, handleQbitStatus);
   server.on("/qbittoggle",            HTTP_POST, handleQbitToggle);
@@ -18294,7 +18496,7 @@ void registerTouchTap() {
 void checkPendingTap() {
   if (tapPending && (millis() - lastTapReleaseMs) > DOUBLE_TAP_WINDOW_MS) {
     tapPending = false;
-    executeTouchAction(touchTapAction);
+    if (!spotifyTouchLike()) executeTouchAction(touchTapAction);
   }
 }
 
@@ -18679,7 +18881,7 @@ static void displayLoopTick() {
 
   // Spotify is polled over the network and can briefly be delayed by another
   // HTTPS fetch; its explicit paused response still stops the tile immediately.
-  const uint32_t npTimeoutMs = npSourceMode == 1 ? 60000UL : NOW_PLAYING_TIMEOUT_MS;
+  const uint32_t npTimeoutMs = npSelectedSource == 1 ? 60000UL : NOW_PLAYING_TIMEOUT_MS;
   if (nowPlayingActive && (npStopRequested || millis() - lastNowPlayingMs > npTimeoutMs)) {
     npStopRequested = false;
     nowPlayingActive = false;
@@ -18723,19 +18925,19 @@ static void displayLoopTick() {
       // one the message on screen belongs to, so each gets its own rank.
       case PRIORITY_ID_NOTIF:      handled = !webAccessAlertActive && notifTick(); break;
       case PRIORITY_ID_WEB:        handled =  webAccessAlertActive && notifTick(); break;
-      case PRIORITY_ID_ETS2:       handled = ets2Tick();       break;
+        case PRIORITY_ID_ETS2:       handled = gaugePriorityTick(); break;
       case PRIORITY_ID_VOICEMEETER: handled = vmPriorityTick(); break;
       case PRIORITY_ID_BROWSER_DOWNLOADS: handled = browserDownloadsPriorityTick(); break;
-      case PRIORITY_ID_QBIT:       handled = qbitPriorityTick(); break;
+      case PRIORITY_ID_QBIT:       handled = false; break;
       case PRIORITY_ID_BAMBU:      handled = bambuPriorityTick(); break;
       case PRIORITY_ID_OBS:        handled = obsPriorityTick(); break;
-      case PRIORITY_ID_BEAMNG:     handled = beamngPriorityTick(); break;
-      case PRIORITY_ID_ASSETTO:    handled = assettoPriorityTick(); break;
+        case PRIORITY_ID_BEAMNG:     handled = false; break;
+        case PRIORITY_ID_ASSETTO:    handled = false; break;
       case PRIORITY_ID_GAMEFPS:    handled = gameFpsPriorityTick(); break;
       case PRIORITY_ID_VOLUME:     handled = volumePriorityTick(); break;
-      case PRIORITY_ID_NFSU2:      handled = nfsu2PriorityTick(); break;
-      case PRIORITY_ID_NFSMW:      handled = nfsmwPriorityTick(); break;
-      case PRIORITY_ID_NFSC:       handled = nfscPriorityTick(); break;
+        case PRIORITY_ID_NFSU2:      handled = false; break;
+        case PRIORITY_ID_NFSMW:      handled = false; break;
+        case PRIORITY_ID_NFSC:       handled = false; break;
       case PRIORITY_ID_LOW_BATTERY: handled = batteryAlertTick(); break;
       case PRIORITY_ID_NOWPLAYING: handled = npPriorityTick(); break;
       case PRIORITY_ID_STOPWATCH:  handled = swPriorityTick(); break;

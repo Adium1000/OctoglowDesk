@@ -100,7 +100,7 @@ public sealed partial class ClockNativeSettingsPage
     {
         "alarm" => L("Alarmă", "Alarm"),
         "notif" => L("Notificări", "Notifications"),
-        "browserdownloads" => "Browser Downloads",
+        "browserdownloads" => L("Descărcări", "Downloads"),
         "qbittorrent" => "qBittorrent",
         "bambu" => "Bambu Studio",
         "obs" => "OBS Studio",
@@ -113,7 +113,7 @@ public sealed partial class ClockNativeSettingsPage
         "volume" => L("Schimbare volum", "Volume Change"),
         "lowbattery" => L("Baterie scăzută pe dispozitivul extern", "External Device Low Battery"),
         "voicemeeter" => "Voicemeeter",
-        "ets2" => "Euro Truck Simulator 2",
+        "ets2" => "Gauge",
         "nowplaying" => DeviceSettingsLabels.NowPlaying,
         "stopwatch" => L("Cronometru", "Stopwatch"),
         "timer" => "Timer",
@@ -127,12 +127,12 @@ public sealed partial class ClockNativeSettingsPage
         "alarm" => L("Până la trei alarme, pe zilele alese", "Up to three alarms, on the days you pick"),
         "notif" => L("Mesajele trimise de Octoglow Connect", "Messages sent by Octoglow Connect"),
         "volume" => L("Volumul Windows, timp de 3 secunde după ultima schimbare", "Windows volume, for 3 seconds after the last change"),
-        "browserdownloads" => L("Progresul descărcărilor din browsere Chromium", "Download progress from Chromium browsers"),
+        "browserdownloads" => L("Progresul descărcărilor din browser și qBittorrent", "Download progress from the browser and qBittorrent"),
         "qbittorrent" => L("Progresul unui torent activ", "Progress of an active torrent"),
         "bambu" => L("Progresul imprimării 3D din imprimanta Bambu", "3D print progress from the Bambu printer"),
         "obs" => L("Starea înregistrării sau transmisiei live", "Recording or live stream status"),
         "voicemeeter" => L("Animația audio a busului Voicemeeter ales", "Audio animation of the selected Voicemeeter bus"),
-        "ets2" => L("Vitezometrul și viteza camionului pe matrice", "Truck speed and speedometer on the matrix"),
+        "ets2" => L("Viteza din jocul aflat în prim-plan", "Speed from the game in the foreground"),
         "beamng" => L("Vitezometrul și viteza vehiculului pe matrice", "Vehicle speed and speedometer on the matrix"),
         "assetto" => L("Vitezometrul și viteza mașinii pe matrice", "Car speed and speedometer on the matrix"),
         "nfsu2" => L("Vitezometrul și viteza mașinii pe matrice", "Car speed and speedometer on the matrix"),
@@ -181,7 +181,9 @@ public sealed partial class ClockNativeSettingsPage
         if (!state.Has("obsEnabled")) keys.Remove("obs");
         if (!state.Has("beamngEnabled")) keys.Remove("beamng");
         if (!state.Has("assettoEnabled")) keys.Remove("assetto");
-        if (!state.Has("qbitEnabled")) keys.Remove("qbittorrent");
+        if (!state.Has("qbitEnabled") || state.Bool("downloadsMerged")) keys.Remove("qbittorrent");
+        if (state.Bool("gaugeMerged")) keys.RemoveAll(key => key is "assetto" or "nfsu2" or "nfsmw" or "nfsc");
+        if (state.Bool("gaugeBeamMerged")) keys.Remove("beamng");
         if (!state.Has("bambuEnabled")) keys.Remove("bambu");
         if (!state.Has("gameFpsEnabled")) keys.Remove("gamefps");
         if (!state.Has("volumeEnabled")) keys.Remove("volume");
@@ -408,7 +410,7 @@ public sealed partial class ClockNativeSettingsPage
 
     private static StackPanel IconChoiceContent(string label, int selection)
     {
-        var pattern = selection == -1 ? new byte[] { 0x3C, 0x7E, 0xC3, 0xBD, 0x9D, 0x8D, 0x7E, 0x3C } : selection >= 1 && selection <= IconPatterns.Length
+        var pattern = selection >= 1 && selection <= IconPatterns.Length
             ? IconPatterns[selection - 1]
             : AutoIconPattern;
         var icon = new Grid { Width = 26, Height = 26 };

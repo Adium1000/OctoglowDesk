@@ -61,9 +61,13 @@ public sealed partial class ClockNativeSettingsPage
             Width = 120,
         };
         AutomationProperties.SetName(full, L("Capătul scalei în km/h", "End of the scale in km/h"));
+        var scaleValues = new Dictionary<string, int>();
+        var scaleSettings = new Button { Content = new FontIcon { Glyph = "\uE713" } };
+        AutomationProperties.SetName(scaleSettings, L("Setări scale pentru jocuri", "Game scale settings"));
+        scaleSettings.Click += (_, _) => { _tileSubDialogRequest = () => ShowGaugeScalesAsync(state, full, scaleValues); _tileDialog?.Hide(); };
         var fullCard = SettingsCard("", L("Capătul scalei", "End of the scale"),
             L("Viteza la care gauge-ul se umple, în km/h, în oricare unitate.", "The speed at which the gauge is full, in km/h, whichever the unit."),
-            Inline(full, new TextBlock { Text = "km/h", Opacity = 0.72, VerticalAlignment = VerticalAlignment.Center }));
+            state.Bool("gaugeMerged") && tile == "ets2" ? Inline(full, new TextBlock { Text = "km/h", Opacity = 0.72, VerticalAlignment = VerticalAlignment.Center }, scaleSettings) : Inline(full, new TextBlock { Text = "km/h", Opacity = 0.72, VerticalAlignment = VerticalAlignment.Center }));
         Add(fullCard);
         var gaugeHint = SuggestionBox(L("De reținut", "Heads up"), "\uE946",
             [SuggestionInfoRow("\uE7BA", L("Viteza în MPH", "Speed in MPH"),
@@ -103,5 +107,20 @@ public sealed partial class ClockNativeSettingsPage
             note.Margin = new Thickness(4, 8, 4, 0);
             Add(note);
         }
+    }
+
+    private async Task ShowGaugeScalesAsync(ClockDeviceState state, NumberBox main, Dictionary<string, int> values)
+    {
+        if (XamlRoot is null) return;
+        var rows = new StackPanel { Spacing = 6, Width = 480 };
+        foreach (var item in new[] { ("ets2", "Euro Truck Simulator 2", 130), ("beamng", "BeamNG.drive", 250), ("assetto", "Assetto Corsa", 300), ("nfsu2", "NFS Underground 2", 300), ("nfsmw", "NFS Most Wanted", 300), ("nfsc", "NFS Carbon", 300) })
+        {
+            var key = item.Item1 + "GaugeFull";
+            var box = new NumberBox { Minimum = 40, Maximum = 500, SmallChange = 10, Value = item.Item1 == "ets2" ? main.Value : values.GetValueOrDefault(key, state.Int(key, item.Item3)), Width = 120, SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact };
+            box.ValueChanged += (_, args) => { if (double.IsNaN(args.NewValue)) return; var value = Math.Clamp((int)Math.Round(args.NewValue), 40, 500); values[key] = value; QueueSave("speedunit:" + key, token => Post(token, "/speedunit", (key, Str(value))), 450); if (item.Item1 == "ets2" && main.Value != value) main.Value = value; };
+            rows.Children.Add(SettingsCard("\uEC4A", item.Item2, null, Inline(box, new TextBlock { Text = "km/h", VerticalAlignment = VerticalAlignment.Center })));
+        }
+        var dialog = new ContentDialog { XamlRoot = XamlRoot, RequestedTheme = ActualTheme, Title = L("Scale pentru jocuri", "Game scales"), Content = new ScrollViewer { Content = rows, MaxHeight = 450 }, CloseButtonText = L("Gata", "Done") };
+        await dialog.ShowAsync();
     }
 }

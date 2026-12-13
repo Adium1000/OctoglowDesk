@@ -2323,6 +2323,18 @@
     padding: 0 24px 12px
   }
 
+  .np-tabs {display:flex;position:relative;margin:0 0 16px;border-bottom:1px solid var(--outline-var, #555);}
+  .np-tab {flex:1;min-height:48px;border:0;background:transparent;color:var(--on-surf-var, #bbb);font:inherit;cursor:pointer;transition:color .22s ease;}
+  .np-tab[aria-selected=true] {color:var(--pri-txt, #d0bcff);font-weight:600;}
+  .np-tab-indicator {position:absolute;bottom:0;left:calc(25% - 20px);width:40px;height:3px;border-radius:4px 4px 0 0;background:var(--pri-txt, #d0bcff);transition:left .35s cubic-bezier(.2,0,0,1);}
+  .np-tabs.spotify .np-tab-indicator {left:calc(75% - 20px);}
+  .np-panel-enter {animation:np-panel-enter .24s cubic-bezier(.2,0,0,1);}
+  @keyframes np-panel-enter {from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}
+  @media (prefers-reduced-motion:reduce) {.np-tab-indicator,.np-tab {transition:none}.np-panel-enter {animation:none}}
+  .np-badge-host {position:relative;overflow:visible}
+  .np-status-badge {position:absolute;right:-5px;bottom:-5px;width:20px;height:20px;box-sizing:border-box;border-radius:50%;display:grid;place-items:center;background:var(--err, #ffb4ab);color:var(--on-error, #601410);border:2px solid var(--surf, #1d1b20);font-size:11px;line-height:1;font-weight:700}
+  .np-status-badge svg {width:12px;height:12px}
+  .np-status-badge.ok {background:var(--pri, #d0bcff);color:var(--on-pri, #381e72)}
   .mdd-tf-wrap {
     background: var(--surf-var);
     border-bottom: 2px solid var(--outline);
@@ -4365,6 +4377,12 @@
     /* ===== Web UI Language (i18n) ===== */
     var I18N_TR = {"Personalizat":"Custom","Bare segmentate":"Segmented bars","Puncte oglindite":"Mirrored dots","Modificările așteaptă reconectarea și vor fi retrimise.":"Changes are waiting for reconnection and will be retried.","Vizualizator în locul iconiței":"Visualizer instead of icon","Stil vizualizator":"Visualizer style","Bare":"Bars","Oglindă":"Mirror","Puncte":"Dots","Litere Mako cu trase verticale duble și aspect mai dens.":"Mako letters with doubled vertical strokes and a denser look.","Mod":"Mode","Muncă":"Work","Pauză":"Break","Pauză lungă":"Long break","Muncă, pauză, muncă... iar după ultima rundă o pauză lungă. Fiecare parte pornește singură, cu sunetul ei (Sunete pentru evenimente).":"Work, break, work... and after the last round a long break. Each part starts by itself, with its own sound (Sounds for Events).","Muncă (minute, 1-120)":"Work (minutes, 1-120)","Pauză (minute, 1-60)":"Break (minutes, 1-60)","Pauză lungă (minute, 1-60)":"Long break (minutes, 1-60)","Runde până la pauza lungă (2-8)":"Rounds before the long break (2-8)","Reporniți ciclul":"Restart the cycle","Pomodoro: pauză":"Pomodoro: break","Pomodoro: muncă":"Pomodoro: work","Sunet când se termină o rundă de muncă":"Sound when a round of work ends","Sunet când se termină o pauză":"Sound when a break ends","Numărătoare inversă":"Countdown","Setări numărătoare inversă":"Countdown Settings","Zilele rămase până la un eveniment al dumneavoastră":"The days left to an event of yours","Evenimente (cel mult 5)":"Events (up to 5)","Ceasul arată cel mai apropiat, de ex. „Crăciun 89z”, iar în ziua lui „Crăciun azi”.":"The clock shows the nearest, e.g. “Christmas 89d”, and on the day “Christmas today”.","Adăugați eveniment":"Add event","Nume, ex: Crăciun":"Name, e.g. Christmas","Se repetă în fiecare an":"Comes back every year","Anual":"Yearly","Ștergeți":"Delete","Niciun eveniment în viitor":"No upcoming event","Nu s-au putut salva evenimentele":"Couldn't save the events","Data invalida":"Invalid date","Nume în rețea":"Network name","Ceasul răspunde și la acest nume, nu doar la adresa IP. Dacă aveți mai multe ceasuri, dați-le nume diferite.":"The clock answers to this name as well as to its IP address. If you have several clocks, give them different names.","Nume (litere mici, cifre și cratimă, cel mult 32)":"Name (lowercase letters, digits and hyphens, up to 32)","Folosiți litere mici, cifre și cratimă (nu la început sau la sfârșit), cel mult 32":"Use lowercase letters, digits and hyphens (not at the start or end), up to 32","Numele poate avea litere mici, cifre si cratima (nu la capete), cel mult 32":"The name can have lowercase letters, digits and hyphens (not at the ends), up to 32","Numele nu a putut fi salvat":"The name could not be saved","Ceasul se numește acum ":"The clock is now called ","Logările sunt blocate până la repornirea ceasului":"Signing in is blocked until the clock restarts","Fontul clasic al ceasului: litere de 5 coloane, cu litere mici.":"The clock's classic font: 5-column letters, with lowercase.","Îngust: 3 coloane și doar majuscule, ca să încapă mai mult text.":"Narrow: 3 columns and capitals only, so more text fits.","4 coloane, cu forme rotunjite și litere mici adevărate.":"4 columns, rounded, with real lowercase.","Ca un afișaj cu șapte segmente, cu goluri între segmente.":"Like a seven-segment display, with gaps between the segments.","Tot șapte segmente, cu colțurile aprinse, ca liniile să se unească.":"Seven segments too, with the corners lit so the strokes join up.","Gros: verticale de 2 coloane, doar majuscule.":"Heavy: two-column uprights, capitals only.","Mako înclinat spre dreapta.":"Mako leaning to the right.","Majusculele Mako sar în sus și în jos, pe toate cele 8 rânduri.":"Mako's capitals hopping up and down, over all 8 rows.","Text de probă":"Sample text","Scrieți un text":"Type some text","Folosiți":"Use","Stil afișaj":"Display style","Cadran":"Dial","Bară":"Bar","Capătul scalei (km/h)":"End of the scale (km/h)","Viteza la care gauge-ul se umple. Cifrele gauge-urilor au fonturile lor; fontul tile-ului se folosește la stilul Implicit.":"The speed at which the gauge is full. The gauges draw their own digits; the tile's font is used by the Default style.","Previzualizare":"Preview","Nu s-a putut salva stilul de afișaj":"Couldn't save the display style","Viteza din joc, prin OutGauge":"In-game speed, over OutGauge","Unitate de viteză":"Speed unit","Setări Euro Truck Simulator 2":"Euro Truck Simulator 2 Settings","Setări BeamNG.drive":"BeamNG.drive Settings","primește viteza prin protocolul OutGauge UDP al jocului și o afișează pe matrice, în km/h sau mph.":"receives the speed over the game's OutGauge UDP protocol and shows it on the matrix, in km/h or mph.","Nu s-a putut salva unitatea de viteză":"Couldn't save the speed unit","Personalizare":"Personalization","Tile-uri, API-uri, fonturi, iconițe, sunete, senzor tactil, limbă, temă și preferințe":"Tiles, API keys, fonts, icons, sounds, touch sensor, language, theme and preferences","Rețeaua Wi-Fi și Access Point, cu parolele lor":"The Wi-Fi network and the Access Point, with their passwords","Numele de utilizator și parola interfeței web":"The web interface's user name and password","Exportați":"Export","Alegeti ce doriti sa exportati":"Choose what to export","Backup-ul contine o valoare invalida":"The backup contains an invalid value","Fisierul de backup nu contine setari":"The backup file contains no settings","Utilizatorul din backup nu este valid":"The user in the backup is not valid","Backup-ul nu a putut fi scris complet":"The backup could not be written completely","Țineți apăsat senzorul pentru a comuta între modul Wi-Fi și Access Point.":"Hold the sensor to switch between Wi-Fi and Access Point mode.","La pornire, când apare ecranul Wi-Fi sau Access Point, începeți apăsarea în primele 3 secunde și mențineți-o 5 secunde pentru resetarea din fabrică. Setările, rețeaua Wi-Fi și contul de acces vor fi șterse.":"At power-up, when the Wi-Fi or Access Point screen appears, start pressing within the first 3 seconds and hold for 5 seconds for a factory reset. The settings, the Wi-Fi network and the login account will be erased.","Înregistrare sau transmisie live din OBS Studio":"Recording or live stream from OBS Studio","Afișează durata înregistrării/transmisiei":"Show recording/stream duration","REC 5:42 în loc de REC":"REC 5:42 instead of REC","Setări OBS Studio":"OBS Studio Settings","se conectează la serverul WebSocket din OBS Studio (Tools → WebSocket Server Settings) și afișează REC sau LIVE, cu durata, cât timp înregistrați sau transmiteți live. Nu trimite ceasului nume de scene, surse sau fișiere.":"connects to the WebSocket server in OBS Studio (Tools → WebSocket Server Settings) and shows REC or LIVE, with the duration, while you record or stream live. It never sends the clock scene, source or file names.","Octoglow":"Octoglow","Ecran":"Screen","Ce afișează matricea acum":"What the matrix is showing right now","Afișaj în timp real":"Live display","Ecranul ceasului e stins":"The clock's display is off","Ceasul nu răspunde":"The clock isn't responding","Firmware-ul ceasului nu are această funcție. Actualizați-l.":"The clock's firmware doesn't support this. Update it.","Matricea LED a ceasului":"The clock's LED matrix","Culori":"Colors","Mod luminos":"Light Mode","Restaurați implicit":"Restore defaults","Accentul și fundalurile revin la culorile implicite":"Accent and backgrounds go back to the default colors","Culorile implicite au fost restaurate":"Default colors restored","Fundal":"Background","Fundal butoane":"Button Background","Culoarea temei":"Theme color","Reveniți la culoarea temei":"Back to the theme color","Categorii":"Categories","Acțiuni automate":"Automatic actions","Clopoțel de sticlă":"Glass Bell","Cutie muzicală":"Music Box","Picătură":"Droplet","Reușită":"Success","Ping moale":"Soft Ping","Auroră":"Aurora","Armonie":"Harmony","Sclipire":"Twinkle","Răsărit":"Sunrise","Arpegii":"Arpeggios","Ciripit":"Birdsong","Clopoței de vânt":"Wind Chimes","Trezire blândă":"Gentle Wake","Cât de tare sună beep-urile":"How loud the beeps are","Viteză tranziție":"Transition Speed","Viteză tranziție tile":"Tile Transition Speed","Cât de repede trece un tile în altul":"How quickly one tile gives way to the next","Alegeți o tranziție în tranziție tile":"Choose a transition in Tile Transition first","Niciun tile nu are o tranziție aleasă, deci nu e nicio viteză de reglat. Alegeți una în Tranziție tile.":"No tile has a transition chosen, so there is no speed to set. Choose one in Tile Transition.","Inversează ora și ziua":"Swap hour and day","Ora în stânga, ziua în dreapta":"Hour on the left, day on the right","Ziua în stânga, ora în dreapta":"Day on the left, hour on the right","Ore : minute : secunde":"Hours : minutes : seconds","Oră și ziua săptămânii":"Hour and Weekday","Setări oră și zi":"Hour and Weekday Settings","Bara zilei":"Day bar","Linie fixă":"Fixed line","Secundele":"Seconds","Poziția barei":"Bar position","Sub zi":"Below the day","Deasupra zilei":"Above the day","Conexiune":"Connection","WiFi":"WiFi","Se încarcă…":"Loading…","AP":"AP","Configurați rețeaua proprie":"Configure your own network","Afișare":"Display","Manager de tile-uri":"Tile Manager","Ora · data · temperatura":"Time · Date · Temperature","Manager de limbi":"Language Manager","Luminozitate":"Brightness","Nivel 4":"Level 4","Periferice":"Peripherals","Buzzer":"Buzzer","Volum și tonuri presetate":"Volume and preset tones","Senzor tactil":"Touch Sensor","Acțiuni tap și dublu tap":"Tap and Double Tap Actions","Despre":"About","Vedeți versiunea și verificați actualizările":"See the version and check for updates","Gestionare generală":"General Management","Hardware, utilizator și backup":"Hardware, user and backup","Dispozitiv":"Device","Informații":"Information","Adresa IP":"IP Address","Timp activ":"Uptime","Utilizator":"User","Cont utilizator":"User Account","Schimbați utilizatorul sau parola":"Change the username or password","Culoare de accent":"Accent Color","Teme":"Themes","Datele de autentificare":"Login Info","Schimbați utilizatorul":"Change Username","Schimbați parola":"Change Password","Parola cu care intrați în interfață":"The password you sign in with","Rămâneți conectat pe acest dispozitiv. Celelalte browsere conectate vor fi deconectate și vor cere datele noi.":"You stay signed in on this device. Other signed-in browsers will be signed out and asked for the new details.","Confirmați-vă identitatea":"Confirm Your Identity","Introduceți utilizatorul și parola actuale ca să continuați.":"Enter your current username and password to continue.","Continuați":"Continue","Confirmați parola":"Confirm Password","Utilizator nou":"New Username","Completați utilizatorul și parola":"Enter the username and password","Utilizator sau parolă incorectă":"Incorrect username or password","Parola trebuie să aibă cel puțin 4 caractere":"The password must be at least 4 characters","Parolele nu coincid":"The passwords do not match","Parola a fost schimbată":"Password changed","Utilizatorul trebuie să aibă între 1 și 32 de caractere":"The username must be 1 to 32 characters","Utilizatorul a fost schimbat":"Username changed","Cont și preferințe":"Account & Preferences","Datele de acces, pornirea și interfața":"Login info, startup and interface","Schimbați datele de autentificare":"Change User Account Login Info","Utilizatorul și parola interfeței":"Username and password for this interface","Interfață":"Interface","La pornire":"On Startup","Cont":"Account","Alimentare":"Power","Alimentare și somn":"Power & Sleep","Opțiuni de alimentare și somn automat":"Power options and automatic sleep","Temă":"Theme","Temă, accent și forma iconițelor":"Theme, accent and icon shape","Se aplică peste toată interfața":"Applied across the whole interface","Forma iconițelor":"Icon Shape","Cadrul din spatele fiecărei iconițe":"The frame behind every icon","Cerc":"Circle","Rotunjit":"Rounded","Dală":"Tile","Personalizați culoarea de accent":"Customize the accent color","Mod întunecat":"Dark Mode","Tema întunecată a interfeței":"Dark theme for the interface","Manager de ajutor":"Help Manager","Ajutor pentru setări și conectare":"Help with settings and connecting","Software":"Software","Versiune":"Version","Actualizări software":"Software Updates","Verificați dacă există o versiune nouă":"Check for a new version","Backup și restaurare":"Backup and Restore","Exportați setările curente":"Export Current Settings","Descărcați un fișier cu setările curente":"Download a file with the current settings","Încărcați un backup":"Upload a Backup","Restaurați setările dintr-un fișier de backup":"Restore settings from a backup file","Resetați la setările din fabrică":"Reset to Factory Settings","Ștergeți toate setările, WiFi și contul de acces":"Erase all settings, WiFi and the access account","Subiecte de ajutor":"Help topics","Octoglow Connect":"Octoglow Connect","Cum trimiteți conținut către ceas":"How to send content to the clock","Conectare prin modul Access Point":"Connecting via Access Point mode","Schimbați limba unui tile/a interfeței":"Change the Language of a Tile / the Interface","Schimbați limba tile-urilor sau a interfeței":"Change the language of the tiles or of the interface","Subiect":"Topic","OK":"OK","Preseturi":"Presets","Personalizat":"Custom","Culoare personalizată":"Custom color","Alegeți orice culoare din paletă":"Pick any color from the palette","Resetați la implicit":"Reset to default","Reveniți la culoarea originală":"Revert to the original color","Parola actuală":"Current password","Parola nouă":"New Password","Anulați":"Cancel","Salvați":"Save","Se caută actualizări...":"Checking for updates...","Sunteți la zi":"You're up to date","Nu s-a putut verifica actualizarea. Încercați din nou.":"Couldn't check for updates. Please try again.","Există o actualizare nouă disponibilă":"A new update is available","0.1 → 0.2":"0.1 → 0.2","Se instalează update-ul...":"Installing the update...","Instalați":"Install","Trageți aici fișierul de backup":"Drop the backup file here","sau apăsați pentru a alege un fișier":"or click to choose a file","Loading backup…":"Loading backup…","Încărcați":"Upload","Reîncărcați pagina":"Reload the page","Se șterg setările…":"Erasing settings…","Confirmați":"Confirm","0 – 16":"0 – 16","Dim automat":"Auto Dim","Reduce luminozitatea noaptea":"Reduce brightness at night","Interval":"Interval","De la / până la":"From / to","Luminozitate noapte":"Night brightness","Setări buzzer":"Buzzer Settings","Beep la schimbarea tile-ului":"Beep when the tile changes","Sunete pentru evenimente":"Sounds for Events","Acțiuni senzor tactil":"Touch Sensor Actions","Acțiuni gesturi":"Gesture Actions","Rețele WiFi":"WiFi Networks","Se caută rețele…":"Scanning for networks…","Conectați-vă la rețea":"Connect to network","Rețea ascunsă":"Hidden Network","Conectați ceasul la o rețea care nu își afișează numele":"Connect the clock to a network that doesn't show its name","Introduceți numele rețelei":"Enter the network name","Parola WiFi":"WiFi Password","Conectați":"Connect","Access Point":"Access Point","Configurare rețea AP":"AP Network Configuration","Nume rețea (SSID)":"Network name (SSID)","Parola (minim 8 caractere; lăsați gol pentru a păstra parola curentă)":"Password (minimum 8 characters; leave blank to keep the current password)","Căutați altceva?":"Looking for something else?","Vedeți adresa IP":"View IP Address","Comutare în modul AP":"Switch to AP mode","Doriți să opriți conexiunea WiFi și să porniți modul Access Point?":"Do you want to stop the WiFi connection and start Access Point mode?","Comutare în modul WiFi":"Switch to WiFi mode","Doriți să opriți modul Access Point și să vă reconectați la rețeaua WiFi salvată anterior?":"Do you want to stop Access Point mode and reconnect to the previously saved WiFi network?","Setări afișare":"Display Settings","Dezactivați iconițele tile-urilor":"Disable Tile Icons","Ascundeți iconițele din stânga tile-urilor":"Hide the icons on the left of the tiles","Setări iconițe":"Icon Settings","Alegeți iconița afișată pentru fiecare tile":"Choose the icon shown for each tile","Tip scroll":"Scroll Type","Modul de scroll al textului pe tile-uri":"The text scroll mode on the tiles","Tranziție tile":"Tile Transition","Efectul de tranziție între tile-uri":"The transition effect between tiles","Fără":"None","Derulare stânga":"Slide Left","Derulare dreapta":"Slide Right","Derulare sus":"Slide Up","Derulare jos":"Slide Down","Transformare":"Morph","Apariție și dispariție":"Fade In and Out","Extindere stânga":"Expand from Left","Extindere dreapta":"Expand from Right","Extindere din centru":"Expand from Center","Tip font":"Font Type","Fontul folosit pentru textul de pe tile-uri":"The font used for the text on the tiles","Marymba":"Marymba","Tiko":"Tiko","Segmente":"Segments","Segmente pline":"Solid Segments","Bold":"Bold","Italic":"Italic","Țopăit":"Bouncy","Noapte":"Night","Cât de puternic luminează matricea":"How bright the matrix glows","Nivelul folosit în interval":"The level used during the interval","Tile-uri circuit":"Circuit Tiles","Tile-uri prioritare":"Priority Tiles","Tonuri buzzer":"Buzzer Tones","Setări display":"Display Settings","Ce să afișeze ceasul":"What the clock should display","Gata":"Done","Redare curentă":"Now Playing","Ce să afișeze pe ceas":"What to display on the clock","Iconiță adaptivă":"Adaptive Icon","Arată o iconiță diferită când sursa e un player video (Chrome, Edge etc.)":"Show a different icon when the source is a video player (Chrome, Edge, etc.)","Redare curentă - iconiță":"Now Playing - Icon","Alegeți o iconiță separată pentru când se detectează Muzică și pentru când se detectează Video. Pe Automat se folosește setarea Iconiță adaptivă.":"Choose a separate icon for when Music is detected and for when Video is detected. On Automatic, the Adaptive Icon setting is used.","Temperatura":"Temperature","Unitate de măsură":"Unit of measurement","Timp afișare":"Display Time","10s":"10s","Ora":"Time","Format afișare":"Display format","Data":"Date","Format personalizat":"Custom Format","Format (Y / M / D / W)":"Format (Y / M / D / W)","= an  (YY sau YYYY)":"= year  (YY or YYYY)","= lună  (MM)":"= month  (MM)","= zi  (DD)":"= day  (DD)","= zi săptămână  (oricâți, ex: W, WWW, WWWW...)":"= weekday  (any count, e.g. W, WWW, WWWW...)","/ . ( ) spațiu":"/ . ( ) space","= separator":"= separator","Exemple: DD/MM/YYYY · DD.MM.YYYY · (WWW) DD.MM · WWWW":"Examples: DD/MM/YYYY · DD.MM.YYYY · (WWW) DD.MM · WWWW","Memento":"Reminder","Mesaj de afișat":"Message to display","Text memento (max 120 caractere)":"Reminder text (max 120 characters)","Desen":"Drawing","Desenați pe grila ceasului (8×32)":"Draw on the clock grid (8×32)","Ștergeți tot":"Clear all","Cronometru":"Stopwatch","Timp scurs":"Elapsed Time","Setări meteo":"Weather Settings","OpenWeatherMap API Key":"OpenWeatherMap API Key","API Key (openweathermap.org)":"API Key (openweathermap.org)","Introduceți mai întâi cheia API - e necesară pentru căutare":"Enter the API key first - it's required for searching","Căutați localitate":"Search Location","Scrieți numele localității":"Type the location name","Unitate temperatură":"Temperature unit","Se salvează datele...":"Saving data...","Presiune":"Pressure","Economizor ecran":"Screen Saver","Animație":"Animation","8s":"8s","Monedă":"Currency","Moneda principală":"Primary currency","EUR":"EUR","USD":"USD","GBP":"GBP","CHF":"CHF","JPY":"JPY","CAD":"CAD","AUD":"AUD","RON":"RON","Activați comparația":"Enable Comparison","Comparați cu o a doua monedă":"Compare with a second currency","Moneda secundară":"Secondary currency","Scroll individual per tile":"Individual scroll per tile","Font individual per tile":"Individual font per tile","Iconița afișată per tile":"Icon displayed per tile","Setări iconițe - meteo":"Icon Settings - Weather","O iconiță pentru fiecare stare meteo":"An icon for each weather condition","Alegeți iconița":"Choose icon","Închideți":"Close","Iconițe individuale per tile":"Individual icons per tile","Tranziții speciale":"Special Transitions","Limba OpenWeatherMap":"OpenWeatherMap Language","English (en)":"English (en)","Limba datei":"Date Language","Limba interfeței web":"Web Interface Language","Căutați limba":"Search language","Octoglow este în afara razei":"Octoglow is out of range","Dispozitivul dumneavoastră este în afara razei sau nu s-a conectat cu succes. Se reconectează…":"Your device is out of range or hasn't connected successfully. Reconnecting…","Se încarcă: setări utilizator":"Loading: User Settings","Se încarcă setările utilizatorului de pe dispozitiv…":"Loading user settings from the device…","Parola":"Password","Nu face nimic":"Do nothing","Eroare la instalare:":"Installation error:","Eroare la descărcarea/instalarea update-ului.":"Error downloading/installing the update.","Nu s-au putut exporta setările":"Couldn't export the settings","Acest fișier nu este un backup Octoglow":"This file is not an Octoglow backup","Fișierul de backup nu conține setări":"The backup file contains no settings","Fișierul nu este JSON valid":"The file is not valid JSON","Nu s-a putut citi fișierul":"Couldn't read the file","Eroare la aplicarea backup-ului":"Error applying the backup","Eroare de conexiune":"Connection error","Eroare la resetare":"Error while resetting","<div class=\"scan-hint\"><span class=\"spin-ring\"></span>Se caută rețele…</div>":"<div class=\"scan-hint\"><span class=\"spin-ring\"></span>Scanning for networks…</div>","<div class=\"scan-hint\">Eroare la scan</div>":"<div class=\"scan-hint\">Scan error</div>","Salvat! Ceasul se reconectează…":"Saved! The clock is reconnecting…","Conectat! IP:":"Connected! IP:","Eroare conexiune":"Connection error","Sunet la pierderea conexiunii WiFi":"Sound when WiFi connection is lost","Sunet la notificare nouă de la PC":"Sound on new notification from PC","Sunet la depășirea limitei de viteză":"Sound when the speed limit is exceeded","Sunet la atingerea senzorului":"Sound when the sensor is touched","Nu s-a putut salva ordinea. Reîncărcați pagina.":"Couldn't save the order. Reload the page.","Modificările nu au fost salvate. Verificați conexiunea și reîncercați.":"Couldn't save the priority order. Reload the page.","Se încarcă...":"Loading...","Nimic activ":"Nothing active","Modificările nu au fost salvate. Verificați conexiunea și reîncercați.":"Couldn't save the tile settings. Reload the page.","Eroare:":"Error:","Selectați o localitate și introduceți cheia API":"Select a location and enter the API key","Eroare la salvare":"Error while saving","Introduceți un format":"Enter a format","Caracter invalid — folosiți doar Y, M, D, W, / . ( ) sau spațiu":"Invalid character — use only Y, M, D, W, / . ( ) or space","Y trebuie să fie YY sau YYYY":"Y must be YY or YYYY","Formatul trebuie să conțină cel puțin Y, M, D sau W":"The format must contain at least Y, M, D or W","Comutare la WiFi... Ceasul se reconectează.":"Switching to WiFi... The clock is reconnecting.","Eroare":"Error","Mod AP pornit! Conectați-vă la rețeaua":"AP mode started! Connect to the network","Activ -":"Active -","Eroare la deconectare":"Error while disconnecting","Parola rețea (opțional)":"Network password (optional)","Ceasul emite propria rețea WiFi. Conectați-vă la ea pentru a-l accesa.":"The clock is broadcasting its own WiFi network. Connect to it to access it.","Ceasul este conectat la un router (mod WiFi). Setările de mai jos se aplică data viitoare când porniți modul AP.":"The clock is connected to a router (WiFi mode). The settings below apply the next time you start AP mode.","Introduceți un SSID":"Enter an SSID","Parola trebuie să aibă minim 8 caractere":"The password must be at least 8 characters","din 5 - se încarcă setările utilizatorului…":"of 5 - loading user settings…","Eroare la încărcare (":"Error loading (","Nu s-au putut încărca setările după 5 încercări. Reîncărcați pagina manual.":"Couldn't load the settings after 5 attempts. Reload the page manually.","Nu s-au putut încărca tile-urile. Reîncărcați pagina.":"Couldn't load the tiles. Reload the page.","Comutați în modul AP":"Switch to AP mode","Comutați în modul WiFi":"Switch to WiFi mode","Ajutor AP":"AP Help","Arătați/ascundeți parola":"Show/hide password","Arătați/ascundeți cheia":"Show/hide key","Deconectare":"Log out","Lăsați gol pentru a păstra parola actuală":"Leave blank to keep the current password","Introduceți parola":"Enter password","ex: Octoglow":"e.g. Octoglow","Parola rețea":"Network password","ex: DD.MM.YYYY":"e.g. DD.MM.YYYY","ex: Luați medicamentele!":"e.g. Take your medication!","Lipiți cheia aici":"Paste the key here","ex: Moisei,RO sau Baia Mare,RO":"e.g. Moisei,RO or Baia Mare,RO","ex: Română, Engleză...":"e.g. Romanian, English...","Notificări PC":"PC Notifications","Notificări":"Notifications","Plic":"Envelope","Săgeată sus":"Arrow Up","Săgeată jos":"Arrow Down","Minus":"Minus","Soare":"Sun","Nor":"Cloud","Ploaie":"Rain","Furtună":"Storm","Ninsoare":"Snow","Vânt":"Wind","Lună":"Moon","Semnal":"Signal","Exclamare":"Exclamation","Pauză":"Pause","Blocat":"Locked","Video":"Video","Puternic":"Loud","Discret":"Soft","Bip dublu":"Double Beep","Bip triplu":"Triple Beep","Tile anterior":"Previous Tile","Tile următor":"Next Tile","Porniți/opriți ecranul":"Turn Screen On/Off","Creșteți luminozitatea":"Increase Brightness","Scădeți luminozitatea":"Decrease Brightness","Dezactivați/activați buzzer-ul":"Disable/Enable Buzzer","Reporniți ESP32":"Restart ESP32","Niciunul":"None","Clinchet":"Chime","Clopot":"Bell","Sonerie":"Doorbell","Xilofon":"Xylophone","Glisando de harpă":"Harp Glissando","Sclipici de cristal":"Crystal Sparkle","Val blând":"Gentle Wave","Cântec de leagăn":"Lullaby","Sirenă":"Siren","Claxon":"Horn","Bipuri robot":"Robot Beeps","Fanfară":"Fanfare","Oprire":"Power Down","Pornire":"Power Up","Bătaie de inimă":"Heartbeat","Gong zen":"Zen Gong","Bule":"Bubbles","Fluierat":"Whistle","Alertă puternică":"Loud Alert","Se descarcă update-ul...":"Downloading the update...","Update instalat. Se repornește...":"Update installed. Restarting...","necunoscută":"unknown","Fișier invalid":"Invalid file","Fișierul de backup este gol":"The backup file is empty","Se validează…":"Validating…","(creat pe firmware":"(created on firmware",", curent":", current","Backup valid":"Valid backup","Applying settings…":"Applying settings…","Restarting…":"Restarting…","Setările au fost șterse. Ceasul repornește în modul de configurare (Access Point)…":"The settings have been erased. The clock is restarting in configuration mode (Access Point)…","Nivel":"Level","Volum":"Volume","Nicio rețea găsită":"No network found","<div class=\"scan-hint\">Nicio rețea găsită</div>":"<div class=\"scan-hint\">No network found</div>","Copiat!":"Copied!","Copiați":"Copy","Silențios":"Silent","Atingere":"Tap","Atingere scurtă a senzorului":"A short tap on the sensor","Atingere dublă":"Double Tap","Două atingeri rapide, consecutive":"Two quick, consecutive taps","Schimbare tile":"Tile Change","Conexiune WiFi Pierdută":"WiFi Connection Lost","Notificare nouă":"New Notification","Depășire viteză ETS2":"ETS2 Speed Limit Exceeded","Activați mai întâi în tile manager":"Enable it in Tile Manager first","Senin (zi)":"Clear (day)","Senin (noapte)":"Clear (night)","Innorat":"Cloudy","Vânt / ceață":"Wind / Fog","Iconiță personalizată":"Custom icon","Automat (implicit)":"Automatic (default)","Iconiță:":"Icon:","Niciun text configurat":"No text configured","Rulează -":"Running -","Oprit":"Stopped","Inactiv":"Inactive","Afișează notificări primite de Octoglow Connect":"Shows notifications received from Octoglow Connect","Custom (":"Custom (","Artist + titlu":"Artist + Title","Artist":"Artist","Titlu":"Title","Duminică":"Sunday","Luni":"Monday","Marți":"Tuesday","Miercuri":"Wednesday","Joi":"Thursday","Vineri":"Friday","Sâmbătă":"Saturday","Dum":"Sun","Lun":"Mon","Mar":"Tue","Mie":"Wed","Vin":"Fri","Sam":"Sat","°C Celsius":"°C Celsius","°F Fahrenheit":"°F Fahrenheit","24h (13:45)":"24h (13:45)","12h (1:45)":"12h (1:45)","Trebuie să existe cel puțin un tile pornit":"At least one Tile must be turned on","Muzică":"Music","Muzică în pauză":"Paused music","Cheie configurată, se așteaptă fetch…":"Key configured, waiting for fetch…","Ultima valoare:":"Last value:","Română (ro)":"Romanian (ro)","DD/MM/YYYY":"DD/MM/YYYY","Format prea lung":"Format too long","M trebuie să fie MM":"M must be MM","D trebuie să fie DD":"D must be DD","Română":"Romanian","Mod AP":"AP Mode","Mod AP - 192.168.4.1":"AP Mode - 192.168.4.1","Mod WiFi":"WiFi Mode","Necunoscut":"Unknown","Setări AP salvate!":"AP settings saved!","SSID:":"SSID:","Cont actualizat cu succes":"Account updated successfully","Reîncercare":"Retry","Neconectat":"Not connected","Mod AP -":"AP Mode -","Stare Tile Manager incompletă (items.length=":"Incomplete Tile Manager state (items.length=",", expected=":", expected=","- API OK":"- API OK","(fără cheie API)":"(no API key)","Setări încărcate.":"Settings loaded.","). Se reîncearcă…":"). Retrying…","Dezactivat":"Disabled","Temporizator":"Timer","Sună! Apăsați pentru a opri":"Ringing! Tap to stop","Oprit -":"Stopped -","Opriți alarma":"Stop alarm","Play / Pause":"Play / Pause","Timer":"Timer","Setări timer":"Timer Settings","5 minutes":"5 minutes","10 minutes":"10 minutes","25 minutes":"25 minutes","1 Hour":"1 Hour","Tranziție de la tile circuit la tile prioritar":"Transition from Circuit Tile to Priority Tile","Tranziție de la tile prioritar la tile circuit":"Transition from Priority Tile to Circuit Tile","Eroare la scan":"Scan error","Notificări Windows":"Windows Notifications","Octoglow Connect este o aplicație care face ca dispozitivul dumneavoastră să comunice cu ceasul dumneavoastră Octoglow, trimițând date prin internet către acesta.":"Octoglow Connect is an app that makes your device communicate with your Octoglow clock, sending data to it over the internet.","Puteți descărca Octoglow Connect direct din":"You can download Octoglow Connect directly from","acest repozitoriu":"this repository","Pentru următoarele tile-uri veți avea nevoie de Octoglow Connect:":"For the following tiles you will need Octoglow Connect:","detectează melodia care se redă în acel moment pe dispozitivul dumneavoastră (Spotify, browser, etc.) prin Windows Media Session și o trimite la fiecare câteva secunde.":"detects the track currently playing on your device (Spotify, browser, etc.) via Windows Media Session and sends it every few seconds.","ascultă notificările de tip toast din Windows și le trimite către ceas (cu eliminare automată a diacriticelor și trunchiere la un număr maxim de caractere).":"listens for Windows toast notifications and sends them to the clock (with automatic removal of diacritics and truncation to a maximum number of characters).","dacă jocul rulează, citește telemetria live (viteza curentă) și o transmite către ceas în timp real. Necesită instalarea suplimentară, o singură dată, a unui plugin în joc — vezi Configurarea Integrării Vitezei ETS2.":"if the game is running, it reads live telemetry (current speed) and sends it to the clock in real time. It requires the one-time additional installation of an in-game plugin — see ETS2 Speed Integration Setup.","Modul AP permite ca Octoglow-ul dumneavoastră să își creeze propria rețea Wi-Fi, în cazul în care conexiunea de acasă eșuează sau necesită depanare; în acest mod, unele tile-uri s-ar putea să nu se poată sincroniza cu conexiunea la Internet.":"AP mode lets your Octoglow create its own Wi-Fi network, in case your home connection fails or needs troubleshooting; in this mode, some tiles may not be able to sync with the Internet connection.","Dacă doriți să schimbați limba interfeței sau limba unui anumit tile, puteți face asta din managerul de limbi. Cele mai des suportate limbi sunt româna și engleza, dar unele tile-uri pot suporta și alte limbi.":"If you want to change the language of the interface or the language of a particular tile, you can do this from the language manager. The most commonly supported languages are Romanian and English, but some tiles may support other languages too.","Această acțiune șterge definitiv toate setările, rețeaua WiFi salvată și contul de acces, apoi repornește ceasul în modul de configurare inițială (Access Point). Acțiunea nu poate fi anulată. Doriți să continuați?":"This action permanently deletes all settings, the saved WiFi network and the access account, then restarts the clock into initial setup mode (Access Point). This action cannot be undone. Do you want to continue?","Sunet redat când countdown-ul ajunge la 0":"Sound played when the countdown reaches 0","Opriți countdown-ul pentru a schimba durata":"Stop the countdown to change the duration","Ore":"Hours","Minute":"Minutes","Secunde (între 1 și 3600)":"Seconds (1 to 3600)","Secunde":"Seconds","Implicit":"Default","Meteo":"Weather","Bine ați venit,":"Welcome,","Setări redare curentă":"Now Playing Settings","Ajutor redare curentă":"Now Playing Help","Ajutor meteo":"Weather Help","Setări temperatură":"Temperature Settings","Setări oră":"Time Settings","Setări dată":"Date Settings","Ajutor dată":"Date Help","Setări memento":"Reminder Settings","Setări desen":"Drawing Settings","Setări presiune":"Pressure Settings","Setări economizor ecran":"Screen Saver Settings","Setări monedă":"Currency Settings","Nicio localitate găsită":"No location found","Desen personalizat 8×32":"Custom drawing 8×32","Monitor hardware":"Hardware Monitor","CPU, memorie și spațiu de stocare":"CPU, memory and storage space","Memorie RAM":"RAM Memory","Memorie PSRAM":"PSRAM Memory","Stocare (Flash)":"Storage (Flash)","Sistem":"System","Cip":"Chip","Frecvență CPU":"CPU Frequency","Nuclee":"Cores","Memorie flash":"Flash Memory","Detalii memorie":"Memory Details","RAM liber":"Free RAM","Cel mai mare bloc alocabil":"Largest allocatable block","Minim liber atins":"Lowest free reached","Spațiu firmware liber":"Free firmware space","Setați limba interfeței, a datei și a vremii":"Set the interface, date and weather language","Setări de limbă":"Language Settings","Stare hardware":"Hardware Status","Notă muzicală":"Musical Note","Automat":"Automatic","Setări contor":"Counter Settings","Link canal":"Channel link","Cheie API":"API key","Fără date":"No data","Cheie salvată - lăsați gol pentru a o păstra":"Key saved - leave blank to keep it","Contor":"Counter","Doar numărul":"Number only","Nume și număr":"Name and number","Acces interfață web":"Web Interface Access","Ce afișează tile-ul":"What the tile shows","Doar temperatura":"Temperature only","Doar umiditatea":"Humidity only","Doar starea vremii":"Conditions only","Temperatură și umiditate":"Temperature and humidity","Temperatură și starea vremii":"Temperature and conditions","Umiditate și starea vremii":"Humidity and conditions","Temperatură, umiditate și starea vremii":"Temperature, humidity and conditions","Sunet la deschiderea interfeței web dintr-un browser":"Sound when the web interface is opened from a browser","Viteză scroll":"Scroll Speed","Cât de repede se derulează textul":"How fast the text scrolls","Viteza contează doar la tile-urile al căror text nu încape pe ecran și se derulează.":"Speed only matters for tiles whose text doesn't fit the screen and scrolls.","Viteză pentru toate tile-urile":"Speed for all tiles","Viteză globală":"Global speed","Milisecunde între pași — mai puțin înseamnă mai rapid":"Milliseconds between steps — lower is faster","Viteză individuală per tile":"Individual speed per tile","Zero în față":"Leading zero","Afișează 02:30 în loc de 2:30":"Show 02:30 instead of 2:30","Ora și data":"Time & Date","Preluați ora de pe rețea":"Get Time From Network","Ceasul își ia singur ora și data prin internet":"The clock gets the time and date over the internet by itself","Ora se pierde la fiecare repornire și trebuie introdusă mai jos":"The time is lost at every restart and has to be entered below","Setați ora manual":"Set The Time Manually","Ora ceasului:":"Clock time:","De pe dispozitiv":"From this device","Aplicați":"Apply","Completați data și ora":"Fill in both the date and the time","Ora a fost setată!":"Time set!","Mod de pornire implicit":"Default Start Mode","Ce pornește ceasul când ia curent":"What the clock starts in when it gets power","Nu s-au putut încărca setările după 5 încercări:":"Couldn't load the settings after 5 attempts:","Reîncărcați pagina manual.":"Reload the page manually.","Nu există conexiune WiFi de pierdut în modul Access Point":"There is no WiFi connection to lose in Access Point mode","Necesită o conexiune la internet pentru a verifica actualizările":"Needs an internet connection to check for updates","Acest tile are nevoie de o conexiune la internet":"This tile needs an internet connection","Editați":"Edit","Adăugați un tile":"Add a Tile","Toate tile-urile sunt adăugate":"All tiles have been added","Adăugați în tile-uri circuit":"Add to Circuit Tiles","Adăugați în tile-uri prioritare":"Add to Priority Tiles","Alegeți ce doriți să adăugați în listă.":"Choose what to add to the list.","Toate tile-urile sunt deja adăugate.":"Every tile has already been added.","Ștergeți din listă":"Remove from list","Modificările nu au fost salvate. Verificați conexiunea și reîncercați.":"Changes could not be saved. Check the connection and try again.","Ceasul, în formatul ales":"The clock, in the format you chose","Data curentă":"Today's date","Temperatura din senzorul intern":"Temperature from the internal sensor","Piesa redată pe calculator":"What is playing on your computer","Vremea din localitatea aleasă":"Weather for the location you picked","Un text scris de dumneavoastră":"A text you write yourself","Desenul dumneavoastră pe matrice":"Your own drawing on the matrix","Presiunea atmosferică":"Atmospheric pressure","Animații când ceasul stă":"Animations while the clock idles","Cursul valutar ales":"The exchange rate you picked","Numărul de abonați":"Your subscriber count","Mesajele trimise de Octoglow Connect":"Messages sent by Octoglow Connect","Afișează o alertă când interfața este accesată":"Shows an alert when the interface is accessed","Viteza din joc, pe matrice":"In-game speed, on the matrix","Timpul măsurat, în timp real":"Elapsed time, live","Piesa redată, peste restul tile-urilor":"What is playing, over the other tiles","Temporizator cu alarmă sau Pomodoro":"A timer with an alarm, or Pomodoro","Ștergeți din listă?":"Remove from the list?","Tile-ul va fi scos din listă și oprit. Îl puteți adăuga oricând înapoi.":"The tile will be taken out of the list and turned off. You can add it back at any time.","Ștergeți":"Remove","Afișați conținutul indisponibil":"Show Unavailable Content","Arată estompat ce nu se poate folosi acum":"Shows what cannot be used right now, dimmed","Nu s-a putut salva setarea. Reîncărcați pagina.":"Could not save the setting. Reload the page.","Evidențiați tile-ul activ":"Highlight the Active Tile","Colorează în listă tile-ul aflat pe matrice":"Tints the tile that is on the matrix right now","Credentiale incorecte":"Incorrect credentials","Neautentificat":"Not signed in","Parola actuala incorecta":"The current password is incorrect","Username invalid":"Invalid username","Parola noua trebuie sa aiba cel putin 4 caractere":"The new password must be at least 4 characters","Lipseste corpul cererii":"The request body is missing","JSON invalid":"Invalid JSON","Nicio retea WiFi salvata":"No WiFi network saved","Opriti mai intai preluarea orei de pe retea":"Turn off network time first","Data sau ora invalida":"Invalid date or time","Lipseste SSID":"SSID is missing","SSID-ul nu poate fi gol":"The SSID cannot be empty","SSID prea lung (max 32 caractere)":"SSID too long (32 characters max)","Parola trebuie sa aiba minim 8 caractere (sau lasata goala)":"The password must be at least 8 characters (or left empty)","Cheie API invalida":"Invalid API key","5 minute":"5 minutes","10 minute":"10 minutes","25 minute":"25 minutes","1 oră":"1 Hour","Se încarcă backup-ul…":"Loading backup…","Se aplică setările…":"Applying settings…","Se repornește…":"Restarting…","Fluiditate afișaj":"Display Smoothness","Resetați":"Reset","Bucle pe secundă":"Loops per second","Cât de des se redesenează matricea":"How often the matrix is redrawn","Cea mai lungă pauză":"Longest pause","În ultima secundă":"In the last second","Record de la resetare":"Record since reset","Cea mai lungă pauză înregistrată":"The longest pause recorded","Cea mai lentă cerere":"Slowest request","Trimiterea interfeței":"Serving the interface","Cât ține matricea ocupată o încărcare de pagină":"How long a page load keeps the matrix busy","Nicio cerere încă":"No request yet","Nu s-a putut reseta. Reîncărcați pagina.":"Could not reset. Reload the page.","Alarmă":"Alarm","Alarme":"Alarms","Alarma":"Alarm","Până la trei alarme, pe zilele alese":"Up to three alarms, on the days you pick","Setări alarmă":"Alarm Settings","Alarmă în":"Alarm in","Nicio alarmă activă":"No alarm set","Alarmă în mai puțin de un minut":"Alarm in under a minute","minut":"minute","minute":"minutes","de minute":"minutes","oră":"hour","ore":"hours","de ore":"hours","zi":"day","zile":"days","de zile":"days","Nicio zi":"No day","Zilnic":"Every day","Luni - vineri":"Monday - Friday","Weekend":"Weekend","Lu":"Mo","Ma":"Tu","Mi":"We","Jo":"Th","Vi":"Fr","Sâ":"Sa","Du":"Su","Când sună alarma":"When the alarm goes off","Zile":"Days","Ton":"Tone","Sunetul alarmei":"The sound it makes","Ascultați tonul":"Hear the tone","Clasic":"Classic","Carillon":"Carillon","Dimineață":"Morning","Radar":"Radar","Insistent":"Insistent","Melodie":"Melody","Nu s-a putut salva alarma. Reîncărcați pagina.":"Could not save the alarm. Reload the page.","Nu s-a putut opri alarma. Reîncărcați pagina.":"Could not stop the alarm. Reload the page.","Adăugați o alarmă":"Add an alarm","Toate cele 3 alarme sunt adăugate":"All 3 alarms are added","Ștergeți alarma":"Delete the alarm","Excelent":"Excellent","Bun":"Good","Slab":"Weak","Foarte slab":"Very weak","Viteză maximă":"Top speed","Canal":"Channel","Router":"Router","MAC-ul rețelei":"Network MAC","Stare":"Status","Detaliile nu au putut fi citite":"The details could not be read","Deconectați":"Disconnect","Opțiuni de alimentare":"Power Options","Opriți, reporniți sau treceți în somn":"Power off, restart or sleep","Opriți":"Power off","Se oprește tot. Țineți apăsat senzorul tactil pentru a porni ceasul înapoi.":"Everything shuts down. Hold the touch sensor to switch the clock back on.","Reporniți":"Restart","Ceasul repornește singur în câteva secunde.":"The clock comes back on its own in a few seconds.","Somn":"Sleep","Ecranul se stinge. Se trezește la atingere sau la o notificare.":"The display goes dark. A touch or a notification brings it back.","Se oprește…":"Shutting down…","Se stinge ecranul…":"Turning the display off…","Ceasul s-a oprit. Țineți apăsat senzorul tactil pentru a-l porni.":"The clock is off. Hold the touch sensor to switch it on.","Ceasul repornește. Reîncărcați pagina în câteva secunde.":"The clock is restarting. Reload the page in a few seconds.","Ecranul a fost stins":"The display is off","Senzorul tactil nu poate porni ceasul inapoi":"The touch sensor cannot switch the clock back on","Actiune necunoscuta":"Unknown action","Somn automat":"Automatic Sleep","Stinge ecranul după o perioadă fără activitate":"Turns the display off after a spell of inactivity","Stinge după":"Sleep after","Timpul fără activitate":"Time without activity","O notificare de la Octoglow Connect, o piesă redată sau pierderea conexiunii contează ca activitate și trezesc ecranul. La fel și senzorul tactil.":"A notification from Octoglow Connect, a track playing or a dropped connection all count as activity and wake the display. So does the touch sensor.","Minimul este un minut":"One minute is the minimum","Maximul este 24 de ore":"24 hours is the maximum","Nu s-au putut salva setările de somn. Reîncărcați pagina.":"Could not save the sleep settings. Reload the page."};
     I18N_TR["Se așteaptă sincronizarea modificărilor…"] = "Waiting for changes to sync…";
+    I18N_TR["Descărcări"] = "Downloads";
+    I18N_TR["Viteza din jocul aflat în prim-plan"] = "Speed from the game in the foreground";
+    I18N_TR["Progresul descărcărilor din browser și qBittorrent"] = "Download progress from the browser and qBittorrent";
+    I18N_TR["Prioritizează browserul"] = "Prioritize Browser";
+    I18N_TR["Prioritizează qBittorrent"] = "Prioritize qBittorrent";
+    I18N_TR["Cealaltă sursă este folosită când aceasta nu descarcă."] = "The other source is used when this one is not downloading.";
     I18N_TR["Backup salvat din memoria curentă. Salvarea permanentă nu este confirmată."] = "Backup saved from current memory. Permanent storage has not been confirmed.";
     I18N_TR["Fișierul de backup este incomplet"] = "The backup file is incomplete";
     I18N_TR["Actualizați firmware-ul pentru a folosi backup-uri fără date secrete."] = "Update the firmware to use backups without secrets.";
@@ -4461,6 +4479,19 @@
     I18N_TR["Conectați ceasul la internet și autorizați Spotify."] = "Connect the clock to the internet and authorize Spotify.";
     I18N_TR["Nu s-a putut salva configurația Spotify."] = "Could not save Spotify configuration.";
     I18N_TR["Adresa de autorizare nu este validă."] = "The authorization address is invalid.";
+    I18N_TR["Prioritizează Octoglow Connect"] = "Prioritize Octoglow Connect";
+    I18N_TR["Prioritizează Spotify"] = "Prioritize Spotify";
+    I18N_TR["Arată piesele apreciate"] = "Show liked songs";
+    I18N_TR["Folosește o iconiță pentru piesele salvate."] = "Use an icon for songs in your library.";
+    I18N_TR["Reconectați Spotify pentru a verifica piesele apreciate."] = "Reconnect Spotify to check liked songs.";
+    I18N_TR["Piese apreciate"] = "Liked songs";
+    I18N_TR["Conectare Spotify"] = "Connect Spotify";
+    I18N_TR["Cealaltă sursă este folosită când aceasta nu redă."] = "The other source is used when this one is not playing.";
+    I18N_TR["Datele aplicației"] = "App credentials";
+    I18N_TR["Autorizare"] = "Authorization";
+    I18N_TR["Spotify a raportat o eroare internă. Încercați o autorizare nouă."] = "Spotify reported an internal error. Start a new authorization.";
+    I18N_TR["Spotify a refuzat autorizarea."] = "Spotify denied authorization.";
+    I18N_TR["Introduceți Client ID și Client Secret complete."] = "Enter a complete Client ID and Client Secret.";
     I18N_TR["Nu s-a putut autoriza Spotify."] = "Could not authorize Spotify.";
     I18N_TR["Deschideți Spotify, autorizați accesul, apoi copiați adresa de întoarcere."] = "Open Spotify, authorize access, then copy the redirect address.";
     I18N_TR["Așteptați finalizarea cererii și încercați din nou."] = "Wait for the current request and try again.";
@@ -5798,6 +5829,10 @@
     <div class=content>
       <div class=sl>Subiecte de ajutor</div>
       <div class=card>
+        <div onclick="openSpotifyHelp()" class=li>
+          <div class="lic lc-blu"><svg viewBox="0 0 24 24" fill=currentColor height=20 width=20><path d="M12 3v10.55a4 4 0 1 0 2 3.45V7h4V3z"/></svg></div>
+          <div class=li-body><div class=li-head>Conectare Spotify</div></div><div class=li-trail>?</div>
+        </div>
         <div onclick="openHelpTopicDlg('sender')" class=li style="border-bottom:none">
           <div class="lic lc-blu"><svg viewbox="0 0 24 24" fill=currentColor height=20 width=20>
               <path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z" />
@@ -6547,10 +6582,9 @@
       <div class=mdd-title>Redare curentă</div>
     </div>
     <div class=mdd-body>
-      <div class=dlg-sl style="padding:0 0 12px">Surse de redare</div>
-      <div class=card style="display:flex;gap:4px;padding:4px;margin-bottom:12px"><button type=button class="mbtn mbtn-ton" id=np-tab-connect onclick="npSourceTab('connect')" style="flex:1">Connect</button><button type=button class="mbtn mbtn-ton" id=np-tab-spotify onclick="npSourceTab('spotify')" style="flex:1">Spotify</button></div>
+      <div class=np-tabs role=tablist aria-label="Surse de redare"><button type=button class=np-tab role=tab aria-selected=true id=np-tab-connect onclick="npSourceTab('connect')">Connect</button><button type=button class=np-tab role=tab aria-selected=false id=np-tab-spotify onclick="npSourceTab('spotify')">Spotify</button><span class=np-tab-indicator aria-hidden=true></span></div>
       <div id=np-connect-panel>
-      <div class=card style="margin-bottom:12px"><div class=li><div class="lic lc-amb"><svg viewBox="0 0 24 24" fill=currentColor width=20 height=20><path d="M4 4h16v12H4zm2 2v8h12V6zm-4 12h20v2H2z"/></svg></div><div class=li-body><div class=li-head>Utilizați Octoglow Connect</div><div class=li-sub>Alegeți o singură sursă pentru acest tile.</div></div><div class=li-trail><div class=sw onclick="setNpSource(0)"><input type=checkbox id=np-connect-enabled><span class=sw-track></span><span class=sw-thumb></span></div></div></div></div>
+      <div class=card style="margin-bottom:12px"><div class=li><div class="lic lc-amb"><svg viewBox="0 0 24 24" fill=currentColor width=20 height=20><path d="M4 4h16v12H4zm2 2v8h12V6zm-4 12h20v2H2z"/></svg></div><div class=li-body><div class=li-head>Prioritizează Octoglow Connect</div><div class=li-sub>Cealaltă sursă este folosită când aceasta nu redă.</div></div><div class=li-trail><div class=sw onclick="setNpSource(0)"><input type=checkbox id=np-connect-enabled><span class=sw-track></span><span class=sw-thumb></span></div></div></div></div>
       <div class=dlg-sl style="padding:0 0 12px">Ce să afișeze pe ceas</div>
       <div class=card id=np-mode-list></div>
       <div class=card style="margin-top:12px">
@@ -6571,9 +6605,11 @@
       </div>
       </div>
       <div id=np-spotify-panel style="display:none">
-        <div class=card><div class=li><div class="lic lc-amb"><svg viewBox="0 0 24 24" fill=currentColor width=20 height=20><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm4.6 14.5a.7.7 0 0 1-1 .2c-2.7-1.6-6.1-2-10.1-1.1a.7.7 0 1 1-.3-1.4c4.4-1 8.2-.5 11.2 1.3.3.2.4.7.2 1zm1.2-2.7a.9.9 0 0 1-1.2.3C13.5 12.2 9 11.7 5.5 12.8a.9.9 0 0 1-.5-1.7c4-1.2 9.1-.6 12.5 1.4.4.3.5.8.3 1.3zm.1-2.9C14.3 8.8 8.4 8.6 5 9.6a1 1 0 1 1-.6-1.9c3.9-1.2 10.4-1 14.5 1.5a1 1 0 0 1-1 1.7z"/></svg></div><div class=li-body><div class=li-head>Utilizați Spotify</div><div class=li-sub>Alegeți o singură sursă pentru acest tile.</div></div><div class=li-trail><div class=sw onclick="setNpSource(1)"><input type=checkbox id=np-spotify-enabled><span class=sw-track></span><span class=sw-thumb></span></div></div></div>
-        <div class=li role=button tabindex=0 onclick="openSpotifyCredentials()"><div class="lic lc-blu"><svg viewBox="0 0 24 24" fill=currentColor width=20 height=20><path d="M12 17a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm6-9h-1V6a5 5 0 0 0-10 0v2H6a2 2 0 0 0-2 2v10h16V10a2 2 0 0 0-2-2zM9 6a3 3 0 0 1 6 0v2H9z"/></svg></div><div class=li-body><div class=li-head>Conectați contul Spotify</div><div class=li-sub>Configurați accesul la contul Spotify.</div></div><div class=li-trail><span id=spotify-badge aria-live=polite>!</span></div></div></div>
-        <p class=mdd-hint>Spotify în pauză nu este afișat. Vizualizatorul audio este disponibil doar pentru Connect.</p>
+        <div class=card><div class=li><div class="lic lc-amb"><svg viewBox="0 0 24 24" fill=currentColor width=20 height=20><path d="M12 3v10.55a4 4 0 1 0 2 3.45V7h4V3z"/></svg></div><div class=li-body><div class=li-head>Prioritizează Spotify</div><div class=li-sub>Cealaltă sursă este folosită când aceasta nu redă.</div></div><div class=li-trail><div class=sw onclick="setNpSource(1)"><input type=checkbox id=np-spotify-enabled><span class=sw-track></span><span class=sw-thumb></span></div></div></div>
+        <div class=li role=button tabindex=0 onclick="openSpotifyCredentials()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openSpotifyCredentials()}"><div class="lic lc-blu np-badge-host"><svg viewBox="0 0 24 24" fill=currentColor width=20 height=20><path d="M12 12a5 5 0 1 0 0-10 5 5 0 0 0 0 10zm0 2c-4.42 0-8 2.24-8 5v2h16v-2c0-2.76-3.58-5-8-5z"/></svg><span class=np-status-badge id=spotify-badge aria-live=polite>!</span></div><div class=li-body><div class=li-head>Conectați contul Spotify</div><div class=li-sub>Configurați accesul la contul Spotify.</div></div><div class=li-trail><svg width=20 height=20 viewBox="0 0 24 24" fill=currentColor><path d="m9 6 6 6-6 6-1.4-1.4L12.2 12 7.6 7.4z"/></svg></div></div></div>
+        <div class=dlg-sl style="padding:16px 0 12px">Ce să afișeze pe ceas</div><div class=card id=np-mode-list-spotify></div>
+        <div class=card style="margin-top:12px"><div class=li><div class=li-body><div class=li-head>Atinge ceasul pentru a aprecia piesa</div><div class=li-sub>Reconectează Spotify pentru permisiunea de salvare.</div></div><div class=li-trail><div class=sw onclick=setSpotifyTapLike()><input type=checkbox id=np-spotify-tap-like><span class=sw-track></span><span class=sw-thumb></span></div></div></div></div>
+        <div class=card style="margin-top:12px"><div class=li><div class="lic lc-amb"><svg viewBox="0 0 24 24" fill=currentColor width=20 height=20><path d="M12 21.35 10.55 20C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09A5.99 5.99 0 0 1 16.5 3C19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.51z"/></svg></div><div class=li-body><div class=li-head>Arată piesele apreciate</div><div class=li-sub>Folosește o iconiță pentru piesele salvate.</div></div><div class=li-trail><div class=sw onclick=setSpotifyLiked()><input type=checkbox id=np-spotify-liked><span class=sw-track></span><span class=sw-thumb></span></div></div></div></div>
       </div>
     </div>
     <div class=mdd-actions><button class="mbtn mbtn-fill" onclick=closeNpSettingsDlg()>Gata</button></div>
@@ -6592,16 +6628,15 @@
       </div></div>
     </div><div class=mdd-actions><button class="mbtn mbtn-fill" onclick=closeNpVisualizerSettings()>Gata</button></div></div>
   <div class=md-scrim id=spotify-credentials-scrim onclick=closeSpotifyCredentials() style="z-index:1002"></div>
-  <div class="md-dialog md-wide" id=spotify-credentials-dlg style="z-index:1003"><div class=mdd-head><div class=mdd-icon><svg viewBox="0 0 24 24" fill=currentColor width=24 height=24 aria-hidden=true><path d="M12 3v10.55a4 4 0 1 0 2 3.45V7h4V3z"/></svg></div><div class=mdd-title>Conectați contul Spotify</div></div><div class=mdd-body>
-    <div class=mdd-tf-wrap><label class=mdd-label for=spotify-client>Client ID</label><input class=mdd-input id=spotify-client maxlength=32 autocomplete=off></div>
-    <div class=mdd-tf-wrap style="margin-top:12px"><label class=mdd-label for=spotify-secret>Client Secret</label><div style="display:flex;align-items:center"><input class=mdd-input id=spotify-secret type=password maxlength=32 autocomplete=new-password style="flex:1;min-width:0"><button type=button class=np-gear-btn onclick="toggleSpotifySecret()" title="Arătați parola" aria-label="Arătați parola"><svg viewBox="0 0 24 24" width=20 height=20 fill=currentColor><path d="M12 4.5c-5 0-9.3 3.1-11 7.5 1.7 4.4 6 7.5 11 7.5s9.3-3.1 11-7.5c-1.7-4.4-6-7.5-11-7.5zm0 12.5a5 5 0 1 1 0-10 5 5 0 0 1 0 10zm0-2a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"/></svg></button></div></div>
-    <p class=mdd-hint>Lăsați câmpul gol pentru a păstra secretul salvat.</p><button class="mbtn mbtn-ton" onclick=saveSpotifyCredentials()>Salvați datele</button>
-    <p class=mdd-hint>În Spotify Developer Dashboard, adăugați adresa de redirecționare de mai jos.</p><code style="overflow-wrap:anywhere">http://127.0.0.1:8888/callback</code>
-    <p class=mdd-hint>După autorizare, copiați adresa completă din pagina care se deschide și lipiți-o aici.</p><p class=mdd-hint>Pagina locală poate afișa o eroare de conectare; copiați totuși adresa completă.</p>
-    <button class="mbtn mbtn-ton" onclick=prepareSpotifyAuthorization()>Autorizați cu Spotify</button><a id=spotify-auth-link style="display:none;margin:12px 0" target=_blank rel="noopener noreferrer">Deschideți Spotify</a>
-    <div class=mdd-tf-wrap style="margin-top:12px"><label class=mdd-label for=spotify-callback>Adresa de după autorizare</label><input class=mdd-input id=spotify-callback autocomplete=off></div>
-    <button class="mbtn mbtn-ton" style="margin-top:12px" onclick=finishSpotifyAuthorization()>Finalizați conectarea</button><div class=mdd-hint id=spotify-message role=status aria-live=polite></div>
-  </div><div class=mdd-actions><button class="mbtn mbtn-fill" onclick=closeSpotifyCredentials()>Gata</button></div></div>
+  <div class="md-dialog md-wide" id=spotify-credentials-dlg style="z-index:1003"><div class=mdd-head><div class=mdd-icon><svg viewBox="0 0 24 24" fill=currentColor width=24 height=24 aria-hidden=true><path d="M12 12a5 5 0 1 0 0-10 5 5 0 0 0 0 10zm0 2c-4.42 0-8 2.24-8 5v2h16v-2c0-2.76-3.58-5-8-5z"/></svg></div><div class=mdd-title>Conectați contul Spotify</div><button class=np-gear-btn onclick="openSpotifyHelp()" title="Ajutor" aria-label="Ajutor"><svg viewBox="0 0 24 24" width=22 height=22 fill=currentColor><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 17h-2v-2h2zm2.07-7.75-.9.92C13.45 12.9 13 13.5 13 15h-2v-.5c0-1.1.45-2.1 1.17-2.83l1.24-1.26A1.98 1.98 0 0 0 14 9a2 2 0 0 0-4 0H8a4 4 0 0 1 8 0c0 .88-.36 1.68-.93 2.25z"/></svg></button></div><div class=mdd-body>
+    <div class=dlg-sl>Datele aplicației</div><div class=card style="padding:14px"><div class=mdd-tf-wrap><label class=mdd-label for=spotify-client>Client ID</label><input class=mdd-input id=spotify-client maxlength=32 autocomplete=off oninput=spotifyDraftChanged()></div>
+    <div class=mdd-tf-wrap style="margin-top:12px"><label class=mdd-label for=spotify-secret>Client Secret</label><div style="display:flex;align-items:center"><input class=mdd-input id=spotify-secret type=password maxlength=32 autocomplete=new-password style="flex:1;min-width:0" oninput=spotifyDraftChanged()><button type=button class=np-gear-btn onclick="toggleSpotifySecret()" title="Arătați parola" aria-label="Arătați parola"><svg viewBox="0 0 24 24" width=20 height=20 fill=currentColor><path d="M12 4.5c-5 0-9.3 3.1-11 7.5 1.7 4.4 6 7.5 11 7.5s9.3-3.1 11-7.5c-1.7-4.4-6-7.5-11-7.5zm0 12.5a5 5 0 1 1 0-10 5 5 0 0 1 0 10zm0-2a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"/></svg></button></div></div></div>
+    <div class=dlg-sl style="padding-top:18px">Autorizare</div>
+    <div class=card style="margin-top:12px"><div class=li role=button tabindex=0 style="border-bottom:none" onclick=prepareSpotifyAuthorization()><div class="lic lc-blu"><svg viewBox="0 0 24 24" width=20 height=20 fill=currentColor><path d="M19 19H5V5h7V3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7h-2zm-5-16v2h3.59l-9.83 9.83 1.41 1.41L19 6.41V10h2V3z"/></svg></div><div class=li-body><div class=li-head>Autorizați cu Spotify</div></div><div class=li-trail><svg width=20 height=20 viewBox="0 0 24 24" fill=currentColor><path d="m9 6 6 6-6 6-1.4-1.4L12.2 12 7.6 7.4z"/></svg></div></div></div>
+    <a class=li id=spotify-auth-link style="display:none" target=_blank rel="noopener noreferrer">Deschideți Spotify</a>
+    <div class=mdd-tf-wrap id=spotify-callback-wrap style="display:none;margin-top:12px"><label class=mdd-label for=spotify-callback>Adresa de după autorizare</label><input class=mdd-input id=spotify-callback autocomplete=off oninput=spotifyCallbackChanged()></div>
+    <div class=mdd-hint id=spotify-message role=status aria-live=polite></div>
+  </div><div class=mdd-actions><button class="mbtn mbtn-ton" onclick=closeSpotifyCredentials()>Anulați</button><button class="mbtn mbtn-fill" id=spotify-connect-btn onclick=finishSpotifyAuthorization() disabled>Conectați</button></div></div>
   <div class=md-scrim id=vm-sett-scrim onclick=closeVmSettingsDlg()></div>
   <div class=md-dialog id=vm-sett-dlg>
     <div class=mdd-head>
@@ -6666,7 +6701,7 @@
       <div id=speed-gauge-extra style=display:none>
         <div class=mdd-tf-wrap style="margin-top:14px">
           <label class=mdd-label for=speed-full-input>Capătul scalei (km/h)</label>
-          <input class=mdd-input id=speed-full-input type=number min=40 max=500 step=10 onchange=saveSpeedFull()>
+          <div style="display:flex;gap:8px"><input class=mdd-input id=speed-full-input type=number min=40 max=500 step=10 onchange=saveSpeedFull()><button class="np-gear-btn" id=gauge-scales-button onclick=openGaugeScales() aria-label="Setări scale"><svg viewBox="0 0 24 24" width=20 height=20 fill=currentColor><path d="M19.14 12.94a7.9 7.9 0 0 0 0-1.88l2.03-1.58-2-3.46-2.39.96a7.4 7.4 0 0 0-1.63-.94L14.79 3h-4l-.36 3.04c-.59.24-1.14.56-1.63.94l-2.39-.96-2 3.46 2.03 1.58a7.9 7.9 0 0 0 0 1.88l-2.03 1.58 2 3.46 2.39-.96c.49.38 1.04.7 1.63.94L10.79 21h4l.36-3.04c.59-.24 1.14-.56 1.63-.94l2.39.96 2-3.46-2.03-1.58zM12.79 15a3 3 0 1 1 0-6 3 3 0 0 1 0 6z"/></svg></button></div>
         </div>
         <div class=mdd-hint style="margin-top:6px;font-size:12px;color:var(--on-surf-var)">Viteza la care gauge-ul se umple. Cifrele gauge-urilor au fonturile lor; fontul tile-ului se folosește la stilul Implicit.</div>
       </div>
@@ -6674,6 +6709,8 @@
     </div>
     <div class=mdd-actions><button class="mbtn mbtn-ton" id=speed-sett-info onclick="openTileHelpDlg(event,'sender')">Info</button><button class="mbtn mbtn-fill" onclick=closeSpeedSettingsDlg()>Gata</button></div>
   </div>
+  <div class=md-scrim id=gauge-scales-scrim onclick=closeGaugeScales() style="z-index:1002"></div>
+  <div class=md-dialog id=gauge-scales-dlg style="z-index:1003"><div class=mdd-head><div class=mdd-title>Scale pentru jocuri</div></div><div class=mdd-body id=gauge-scales-list></div><div class=mdd-actions><button class="mbtn mbtn-fill" onclick=closeGaugeScales()>Gata</button></div></div>
   <div class=md-scrim id=volume-sett-scrim onclick=closeVolumeSettingsDlg()></div>
   <div class=md-dialog id=volume-sett-dlg style="width:min(480px,calc(100vw - 32px))">
     <div class=mdd-head><div class=mdd-icon id=volume-sett-icon></div><div class=mdd-title>Schimbare volum</div></div>
@@ -6702,6 +6739,15 @@
       <div class=mdd-title id=bar-sett-title></div>
     </div>
     <div class=mdd-body>
+      <div id=downloads-source-settings hidden>
+        <div class=np-tabs id=downloads-tabs role=tablist aria-label="Surse de descărcare">
+          <button type=button class=np-tab id=downloads-tab-browser role=tab aria-selected=true onclick="downloadsSelectTab('browser')">Browser</button>
+          <button type=button class=np-tab id=downloads-tab-torrent role=tab aria-selected=false onclick="downloadsSelectTab('torrent')">qBittorrent</button>
+          <span class=np-tab-indicator></span>
+        </div>
+        <div class=card><div class=li><div class=li-body><div class=li-head id=downloads-priority-label></div><div class=li-sub id=downloads-priority-hint></div></div><div class=li-trail><div class=sw onclick=downloadsTogglePriority()><input type=checkbox id=downloads-priority-cb><span class=sw-track></span><span class=sw-thumb></span></div></div></div></div>
+        <div style="height:12px"></div>
+      </div>
       <div class=mdd-tf-wrap>
         <label class=mdd-label for=bar-style-select>Stil bară</label>
         <select class=mdd-input id=bar-style-select onchange=saveBarStyle()>
@@ -6712,6 +6758,12 @@
       </div>
     </div>
     <div class=mdd-actions><button class="mbtn mbtn-fill" onclick=closeBarSettingsDlg()>Gata</button></div>
+  </div>
+  <div class=md-scrim id=downloads-icon-scrim onclick=closeDownloadsIconSettings()></div>
+  <div class=md-dialog id=downloads-icon-dlg role=dialog aria-modal=true>
+    <div class=mdd-head><div class=mdd-icon id=downloads-icon-heading></div><div class=mdd-title id=downloads-icon-title></div></div>
+    <div class=mdd-body><div class=card id=downloads-icon-list></div></div>
+    <div class=mdd-actions><button class="mbtn mbtn-fill" onclick=closeDownloadsIconSettings()>Gata</button></div>
   </div>
   <div class=md-scrim id=font-prev-scrim onclick=closeFontPreview()></div>
   <div class=md-dialog id=font-prev-dlg>
@@ -7876,6 +7928,7 @@
         nowplayingVideo: 0,
         nowplayingPaused: 0,
         nowplayingSpotify: 0,
+        nowplayingLiked: 0,
         pressure: 0,
         currency: 0,
         ip: 0,
@@ -9517,7 +9570,7 @@
         aboutTickTimer = null
       }
     }
-    var SW_REPO_BASE = `https://raw.githubusercontent.com/Adium1000/Octoglow/main/Updater/`,
+    var SW_REPO_BASE = `https://raw.githubusercontent.com/Adium1000/OctoglowDesk/main/Updater/Octoglow%20Clock/`,
       SW_VER_URL = SW_REPO_BASE + `UpdaterNewVersion.MD`,
       SW_DESC_URL = SW_REPO_BASE + `UpdaterVersionDescription.MD`,
       SW_BIN_URL = SW_REPO_BASE + `Update.bin`,
@@ -9594,6 +9647,14 @@
     function openTileHelpDlg(e, key) {
       if (e) e.stopPropagation();
       openHelpTopicDlg(key)
+    }
+
+    function openSpotifyHelp() {
+      var en=UI_LANG==='en';
+      helpTopics.spotify={title:en?'Connect Spotify':'Conectare Spotify',body:en
+        ? `<p>1. Open the <a href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener" style="color:var(--pri)">Spotify Developer Dashboard</a>, create or open your app, enable Web API, and add <b>http://127.0.0.1:8888/callback</b> under Redirect URIs. Save the changes. Personal apps require a Premium account for their owner.</p><p>2. Copy the Client ID and Client Secret into this window. Select <b>Authorize with Spotify</b>, sign in and approve access, including the library permission for liked songs.</p><p>3. The local callback page may say it cannot connect. Copy its entire address from the browser, paste it into the field that appears here, and select <b>Connect</b>.</p><p>Cancel leaves the previous account unchanged. Reauthorize an existing account to enable liked songs. Do not share your secret or callback address.</p>`
+        : `<p>1. Deschideți <a href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener" style="color:var(--pri)">Spotify Developer Dashboard</a>, creați sau deschideți aplicația, activați Web API și adăugați <b>http://127.0.0.1:8888/callback</b> la Redirect URIs. Salvați modificările. Proprietarul unei aplicații personale are nevoie de Spotify Premium.</p><p>2. Copiați Client ID și Client Secret în această fereastră. Alegeți <b>Autorizați cu Spotify</b>, autentificați-vă și acceptați accesul, inclusiv permisiunea pentru piesele apreciate.</p><p>3. Pagina locală poate afișa o eroare de conectare. Copiați întreaga adresă din browser, lipiți-o în câmpul care apare aici și alegeți <b>Conectați</b>.</p><p>Anularea păstrează contul anterior. Pentru piesele apreciate, reautorizați un cont deja conectat. Nu distribuiți secretul sau adresa de redirecționare.</p>`};
+      document.getElementById('help-topic-scrim').style.zIndex='1010';document.getElementById('help-topic-dlg').style.zIndex='1011';openHelpTopicDlg('spotify');
     }
 
     function openHelpTopicDlg(key) {
@@ -12665,7 +12726,7 @@
         op.textContent = o.n;
         sel.appendChild(op)
       });
-      SCROLL_TILES.concat(fontOnlyTiles()).forEach(function(t) {
+      SCROLL_TILES.concat(fontOnlyTiles()).filter(function(t){return !groupedLegacy(t.key)}).forEach(function(t) {
         if (t.key === fontPrevKey) title = t.label
       });
       document.getElementById(`font-prev-title`).textContent = title;
@@ -13414,7 +13475,7 @@
         var list = document.getElementById(id);
         if (list) list.innerHTML = ``
       });
-      SCROLL_TILES.concat(fontOnlyTiles()).forEach(function(t, i) {
+      SCROLL_TILES.concat(fontOnlyTiles()).filter(function(t){return !groupedLegacy(t.key)}).forEach(function(t, i) {
         if (t.key === `ip` && !tileSettingAvailable(`ip`)) return;
         var ok = tileSettingAvailable(t.key);
         if (!ok && !showGrayedV) return;
@@ -13457,7 +13518,7 @@
         var list = document.getElementById(id);
         if (list) list.innerHTML = ``
       });
-      SCROLL_TILES.forEach(function(t, i) {
+      SCROLL_TILES.filter(function(t){return !groupedLegacy(t.key)}).forEach(function(t, i) {
         if (t.key === `ip` && !tileSettingAvailable(`ip`)) return;
         var ok = tileSettingAvailable(t.key);
         if (!ok && !showGrayedV) return;
@@ -13504,7 +13565,7 @@
       var c = document.getElementById(`scrollspeed-list`);
       if (!c) return;
       c.innerHTML = ``;
-      SCROLL_TILES.forEach(function(t) {
+      SCROLL_TILES.filter(function(t){return !groupedLegacy(t.key)}).forEach(function(t) {
         if (indivSpeed[t.key] === void 0) indivSpeed[t.key] = scrollSpeedV;
         var ok = tileSettingAvailable(t.key);
         if (!ok && !showGrayedV) return;
@@ -13557,7 +13618,7 @@
       if (gv) gv.textContent = v + ` ms`;
       // The global slider applies to every tile, so mirror that here instead of
       // waiting for the next /state to tell us what the device did.
-      SCROLL_TILES.forEach(function(t) {
+      SCROLL_TILES.filter(function(t){return !groupedLegacy(t.key)}).forEach(function(t) {
         indivSpeed[t.key] = scrollSpeedV;
         var s = document.getElementById(`spd-` + t.key);
         if (s) s.value = scrollSpeedV;
@@ -13657,7 +13718,7 @@
       if (!c) return;
       c.innerHTML = ``;
       var tiles = SCROLL_TILES.filter(function(t) {
-        return t.hasIcon !== !1
+        return t.hasIcon !== !1 && !groupedLegacy(t.key)
       });
       tiles.forEach(function(t, i) {
         var ok = tileSettingAvailable(t.key);
@@ -13814,7 +13875,6 @@
     }
 
     function defaultIconRowsFor(scope, key) {
-      if (scope === `tile` && key === `nowplayingSpotify`) return [0x3C,0x7E,0xC3,0xBD,0x9D,0x8D,0x7E,0x3C];
       // An event without an icon of its own has the tile's: the calendar.
       if (scope === `cd`) key = `countdown`;
       if (scope === `notifcat`) {
@@ -13838,6 +13898,7 @@
         nowplayingVideo: 24,
         nowplayingPaused: 19,
         nowplayingSpotify: 4,
+        nowplayingLiked: 48,
         pressure: trendId(pressureTrendV),
         currency: trendId(currencyTrendV),
         ip: 16,
@@ -13878,6 +13939,7 @@
       if (!c) return;
       c.innerHTML = ``;
       ICON_SETTINGS_TILES.forEach(function(t) {
+        if (groupedLegacy(t.key)) return;
         var isNpRow = t.key === `nowplaying`, isNotifRow = t.key === `notif`,
           isCdRow = t.key === `countdown`,
           cdNamed = isCdRow ? cdNamedEvents() : [];
@@ -13888,7 +13950,8 @@
         row.style.cursor = `pointer`;
         row.style.borderBottom = `none`;
         row.onclick = function() {
-          if (isNpRow) openNpIconSettingsDlg();
+          if (downloadsMerged && t.key === `browserdownloads`) openDownloadsIconSettings();
+          else if (isNpRow) openNpIconSettingsDlg();
           else if (isNotifRow) openNotifChoiceDlg(`icon`);
           else if (isCdRow) openCdIconSettingsDlg();
           else openIconPicker(`tile`, t.key, t.label)
@@ -13900,7 +13963,7 @@
         var notifCustom = isNotifRow && !!(notifCatData && notifCatData.categories && notifCatData.categories.some(function(c){return !!c.icon}));
         var subText = !ok ? i18nT(`Activați mai întâi în tile manager`) : isCdRow ? (cdCustom ? i18nT(`Personalizat`) : i18nT(`Implicit`)) : isNpRow ? (npCustom ? i18nT(`Personalizat`) : i18nT(`Implicit`)) : isNotifRow ? (notifCustom ? i18nT(`Personalizat`) : iconSettingDescription(indivIcon.notif, `notif`)) : iconSettingDescription(indivIcon[t.key], t.key);
         var previewHtml = isCdRow ? cdIconPreview(cdNamed[0]) : isNpRow ? iconPreviewFor(`nowplayingMusic`, false) : iconPreviewFor(t.key, false);
-        row.innerHTML = `<div class="lic ` + t.cls + `">` + t.svg + `</div><div class="li-body"><div class="li-head">` + t.label + `</div><div class="li-sub" id="iconsettings-sub-` + t.key + `">` + subText + `</div></div><div class="li-trail" id="iconsettings-preview-` + t.key + `" style="min-width:38px;display:flex;justify-content:flex-end">` + previewHtml + `</div>`;
+        row.innerHTML = `<div class="lic ` + t.cls + `">` + t.svg + `</div><div class="li-body"><div class="li-head">` + (downloadsMerged && t.key === `browserdownloads` ? i18nT(`Descărcări`) : t.label) + `</div><div class="li-sub" id="iconsettings-sub-` + t.key + `">` + subText + `</div></div><div class="li-trail" id="iconsettings-preview-` + t.key + `" style="min-width:38px;display:flex;justify-content:flex-end">` + previewHtml + `</div>`;
         if (!ok) markSettingUnavailable(row);
         c.appendChild(row)
       })
@@ -13976,7 +14039,7 @@
     // OBS Studio stores its own default, Camera Record, rather than 0; picking
     // it is still the default rather than a custom icon.
     var TILE_ICON_DEFAULT = {
-      obs: 27, voicemeeter: 25, browserdownloads: 26
+      obs: 27, voicemeeter: 25, browserdownloads: 26, qbittorrent: 26
     };
 
     function iconSelIsCustom(key, id) {
@@ -14020,6 +14083,7 @@
       }
       closeIconPicker();
       if (document.getElementById(`iconsettings-list`)) buildIconSettingsList();
+      if (document.getElementById(`downloads-icon-dlg`).classList.contains(`open`)) openDownloadsIconSettings();
       saveSettings()
     }
 
@@ -14774,7 +14838,7 @@
           cls: ILCLS[it.id]
         }
       });
-      return Object.keys(PRIO_META).filter(prioIsHidden).map(function(id) {
+      return Object.keys(PRIO_META).filter(function(id){return !groupedLegacy(id) && prioIsHidden(id)}).map(function(id) {
         var m = PRIO_META[id];
         return {
           id: id,
@@ -14973,7 +15037,7 @@
       bindListDropTarget(g, `priority`);
       g.innerHTML = ``;
       priorityItems.forEach(function(item, idx) {
-        if (prioIsHidden(item.id)) return;
+        if (groupedLegacy(item.id) || prioIsHidden(item.id)) return;
         var isEts2 = item.id === `ets2`,
           isVm = item.id === `voicemeeter`,
           isBrowserDownloads = item.id === `browserdownloads`,
@@ -14995,7 +15059,7 @@
           meta = PRIO_META[item.id] || PRIO_META.notif,
           icon = meta.svg,
           cls = meta.cls,
-          name = meta.name,
+          name = downloadsMerged && isBrowserDownloads ? i18nT(`Descărcări`) : meta.name,
           subHtml = isNowPlaying ? `<div class=\"tile-sub\" id=\"nptxt-p` + idx + `\">` + priorityLine(`nowplaying`, !1, ``) + `</div>` : isStopwatch ? `<div class=\"tile-sub\" id=\"sw-sub\">` + (swRunning ? i18nT(`Rulează - `) + (swLastText || `00:00:00:00`) : priorityLine(`stopwatch`, !1, ``)) + `</div>` : `<div class=\"tile-sub\" id=\"` + (isEts2 ? `ets2-sub` : isBeamng ? `beamng-sub` : isAssetto ? `assetto-sub` : isNfsu2 ? `nfsu2-sub` : isNfsmw ? `nfsmw-sub` : isNfsc ? `nfsc-sub` : isLowBattery ? `lowbattery-sub` : isVm ? `vm-sub` : isBrowserDownloads ? `browserdownload-sub` : isQbit ? `qbit-sub` : isObs ? `obs-sub` : isWeb ? `web-sub` : `notif-sub`) + `\">` + (isObs ? obsSubText() : isEts2 || isBeamng || isAssetto || isNfsu2 || isNfsmw || isNfsc || isVm || isBrowserDownloads || isQbit ? priorityLine(item.id, !1, ``) : item.id === `notif` ? `Afișează notificări primite de Octoglow Connect` : meta.desc) + `</div>`,
           gearHtml = isNowPlaying ? `<button class=\"np-gear-btn\" onclick=\"openNpSettingsDlg(event)\" title=\"Setări redare curentă\">` + gearSvg + `</button>` : isVm ? `<button class=\"np-gear-btn\" onclick=\"openVmSettingsDlg(event)\" title=\"Setări Voicemeeter\">` + gearSvg + `</button>` : isObs ? `<button class=\"np-gear-btn\" onclick=\"openObsSettingsDlg(event)\" title=\"Setări OBS Studio\">` + gearSvg + `</button>` : isEts2 ? `<button class=\"np-gear-btn\" onclick=\"openSpeedSettingsDlg(event,'ets2')\" title=\"Setări Euro Truck Simulator 2\">` + gearSvg + `</button>` : isBeamng ? `<button class=\"np-gear-btn\" onclick=\"openSpeedSettingsDlg(event,'beamng')\" title=\"Setări BeamNG.drive\">` + gearSvg + `</button>` : isAssetto ? `<button class=\"np-gear-btn\" onclick=\"openSpeedSettingsDlg(event,'assetto')\" title=\"Setări Assetto Corsa\">` + gearSvg + `</button>` : isNfsu2 ? `<button class=\"np-gear-btn\" onclick=\"openSpeedSettingsDlg(event,'nfsu2')\" title=\"Setări NFS Underground 2\">` + gearSvg + `</button>` : isNfsmw ? `<button class=\"np-gear-btn\" onclick=\"openSpeedSettingsDlg(event,'nfsmw')\" title=\"Setări NFS Most Wanted\">` + gearSvg + `</button>` : isNfsc ? `<button class=\"np-gear-btn\" onclick=\"openSpeedSettingsDlg(event,'nfsc')\" title=\"Setări NFS Carbon\">` + gearSvg + `</button>` : isWeb ? `<button class=\"np-gear-btn\" onclick=\"openWebAlertSettingsDlg(event)\" title=\"Setări alerte\">` + gearSvg + `</button>` : barStyleOf(item.id) !== null ? `<button class=\"np-gear-btn\" onclick=\"openBarSettingsDlg(event,'` + item.id + `')\" title=\"` + BAR_SETT[item.id].tip + `\">` + gearSvg + `</button>` : ``,
           helpHtml = (isStopwatch || isWeb) ? `` : `<button class=\"np-gear-btn\" onclick=\"openTileHelpDlg(event,'sender')\" title=\"Ajutor\">` + TILE_HELP_SVG + `</button>`,
@@ -15216,9 +15280,8 @@
     var NP_MODE_OPTIONS = [`Artist + titlu`, `Artist`, `Titlu`];
 
     function buildNpModeList() {
-      var c = document.getElementById(`np-mode-list`);
-      if (!c) return;
-      c.innerHTML = ``;
+      [`np-mode-list`, `np-mode-list-spotify`].forEach(function(id) {
+      var c = document.getElementById(id); if (!c) return; c.innerHTML = ``;
       NP_MODE_OPTIONS.forEach(function(name, i) {
         var row = document.createElement(`div`);
         row.className = `sel-row`;
@@ -15228,7 +15291,8 @@
         var radio = `<span class="sel-radio` + (npM === i ? ` sel-radio-on` : ``) + `"></span>`;
         row.innerHTML = radio + `<span class="sel-label">` + i18nT(name) + `</span>`;
         c.appendChild(row)
-      })
+      });
+      });
     }
 
     var TEMP_UNIT_OPTIONS = [`°C Celsius`, `°F Fahrenheit`];
@@ -15867,7 +15931,7 @@
 
     function saveSettings() {
       if (!stateLoadComplete || !Array.isArray(items) || items.length !== EXPECTED_CIRCUIT_TILE_COUNT) return;
-      var p = `buzzer=` + (bOn ? 1 : 0) + `&hideIcons=` + (hideTileIcons ? 1 : 0) + `&hideIconDate=` + (indivHideIcons.date ? 1 : 0) + `&hideIconTemp=` + (indivHideIcons.temp ? 1 : 0) + `&hideIconReminder=` + (indivHideIcons.reminder ? 1 : 0) + `&hideIconWeather=` + (indivHideIcons.weather ? 1 : 0) + `&hideIconNotif=` + (indivHideIcons.notif ? 1 : 0) + `&hideIconNowPlaying=` + (indivHideIcons.nowplaying ? 1 : 0) + `&hideIconPressure=` + (indivHideIcons.pressure ? 1 : 0) + `&hideIconCurrency=` + (indivHideIcons.currency ? 1 : 0) + `&hideIconYoutube=` + (indivHideIcons.youtube ? 1 : 0) + `&hideIconWebAccess=` + (indivHideIcons.webaccess ? 1 : 0) + `&hideIconIp=` + (indivHideIcons.ip ? 1 : 0) + `&npAdaptiveIcon=` + (npAdaptiveIconV ? 1 : 0) + `&scrollType=` + scrollTypeV + `&scrollTypeDate=` + indivScroll.date + `&scrollTypeTemp=` + indivScroll.temp + `&scrollTypeReminder=` + indivScroll.reminder + `&scrollTypeWeather=` + indivScroll.weather + `&scrollTypeNotif=` + indivScroll.notif + `&scrollTypeNowPlaying=` + indivScroll.nowplaying + `&scrollTypePressure=` + indivScroll.pressure + `&scrollTypeStopwatch=` + indivScroll.stopwatch + `&scrollTypeCurrency=` + indivScroll.currency + `&scrollTypeYoutube=` + (indivScroll.youtube || 0) + `&scrollTypeWebAccess=` + (indivScroll.webaccess || 0) + `&scrollTypeIp=` + (indivScroll.ip || 0) + `&fontType=` + fontTypeV + `&fontTypeDate=` + indivFont.date + `&fontTypeTemp=` + indivFont.temp + `&fontTypeReminder=` + indivFont.reminder + `&fontTypeWeather=` + indivFont.weather + `&fontTypeNotif=` + indivFont.notif + `&fontTypeNowPlaying=` + indivFont.nowplaying + `&fontTypePressure=` + indivFont.pressure + `&fontTypeStopwatch=` + indivFont.stopwatch + `&fontTypeCurrency=` + indivFont.currency + `&fontTypeYoutube=` + (indivFont.youtube || 0) + `&fontTypeWebAccess=` + (indivFont.webaccess || 0) + `&fontTypeIp=` + (indivFont.ip || 0) + `&iconSelDate=` + (indivIcon.date || 0) + `&iconSelTemp=` + (indivIcon.temp || 0) + `&iconSelRem=` + (indivIcon.reminder || 0) + `&iconSelNotif=` + (indivIcon.notif || 0) + `&iconSelNpMusic=` + (indivIcon.nowplayingMusic || 0) + `&iconSelNpVideo=` + (indivIcon.nowplayingVideo || 0) + `&iconSelNpPaused=` + (indivIcon.nowplayingPaused || 0) + `&iconSelNpSpotify=` + (indivIcon.nowplayingSpotify || 0) + `&iconSelPress=` + (indivIcon.pressure || 0) + `&iconSelCurr=` + (indivIcon.currency || 0) + `&iconSelIp=` + (indivIcon.ip || 0) + `&iconSelYt=` + (indivIcon.youtube || 0) + `&iconWxSunny=` + (indivWxIcon.sunny || 0) + `&iconWxCloud=` + (indivWxIcon.cloud || 0) + `&iconWxRain=` + (indivWxIcon.rain || 0) + `&iconWxStorm=` + (indivWxIcon.storm || 0) + `&iconWxSnow=` + (indivWxIcon.snow || 0) + `&iconWxWind=` + (indivWxIcon.wind || 0) + `&iconWxNight=` + (indivWxIcon.night || 0);
+      var p = `buzzer=` + (bOn ? 1 : 0) + `&hideIcons=` + (hideTileIcons ? 1 : 0) + `&hideIconDate=` + (indivHideIcons.date ? 1 : 0) + `&hideIconTemp=` + (indivHideIcons.temp ? 1 : 0) + `&hideIconReminder=` + (indivHideIcons.reminder ? 1 : 0) + `&hideIconWeather=` + (indivHideIcons.weather ? 1 : 0) + `&hideIconNotif=` + (indivHideIcons.notif ? 1 : 0) + `&hideIconNowPlaying=` + (indivHideIcons.nowplaying ? 1 : 0) + `&hideIconPressure=` + (indivHideIcons.pressure ? 1 : 0) + `&hideIconCurrency=` + (indivHideIcons.currency ? 1 : 0) + `&hideIconYoutube=` + (indivHideIcons.youtube ? 1 : 0) + `&hideIconWebAccess=` + (indivHideIcons.webaccess ? 1 : 0) + `&hideIconIp=` + (indivHideIcons.ip ? 1 : 0) + `&npAdaptiveIcon=` + (npAdaptiveIconV ? 1 : 0) + `&scrollType=` + scrollTypeV + `&scrollTypeDate=` + indivScroll.date + `&scrollTypeTemp=` + indivScroll.temp + `&scrollTypeReminder=` + indivScroll.reminder + `&scrollTypeWeather=` + indivScroll.weather + `&scrollTypeNotif=` + indivScroll.notif + `&scrollTypeNowPlaying=` + indivScroll.nowplaying + `&scrollTypePressure=` + indivScroll.pressure + `&scrollTypeStopwatch=` + indivScroll.stopwatch + `&scrollTypeCurrency=` + indivScroll.currency + `&scrollTypeYoutube=` + (indivScroll.youtube || 0) + `&scrollTypeWebAccess=` + (indivScroll.webaccess || 0) + `&scrollTypeIp=` + (indivScroll.ip || 0) + `&fontType=` + fontTypeV + `&fontTypeDate=` + indivFont.date + `&fontTypeTemp=` + indivFont.temp + `&fontTypeReminder=` + indivFont.reminder + `&fontTypeWeather=` + indivFont.weather + `&fontTypeNotif=` + indivFont.notif + `&fontTypeNowPlaying=` + indivFont.nowplaying + `&fontTypePressure=` + indivFont.pressure + `&fontTypeStopwatch=` + indivFont.stopwatch + `&fontTypeCurrency=` + indivFont.currency + `&fontTypeYoutube=` + (indivFont.youtube || 0) + `&fontTypeWebAccess=` + (indivFont.webaccess || 0) + `&fontTypeIp=` + (indivFont.ip || 0) + `&iconSelDate=` + (indivIcon.date || 0) + `&iconSelTemp=` + (indivIcon.temp || 0) + `&iconSelRem=` + (indivIcon.reminder || 0) + `&iconSelNotif=` + (indivIcon.notif || 0) + `&iconSelNpMusic=` + (indivIcon.nowplayingMusic || 0) + `&iconSelNpVideo=` + (indivIcon.nowplayingVideo || 0) + `&iconSelNpPaused=` + (indivIcon.nowplayingPaused || 0) + `&iconSelNpSpotify=` + (indivIcon.nowplayingSpotify || 0) + `&iconSelNpLiked=` + (indivIcon.nowplayingLiked || 0) + `&iconSelPress=` + (indivIcon.pressure || 0) + `&iconSelCurr=` + (indivIcon.currency || 0) + `&iconSelIp=` + (indivIcon.ip || 0) + `&iconSelYt=` + (indivIcon.youtube || 0) + `&iconWxSunny=` + (indivWxIcon.sunny || 0) + `&iconWxCloud=` + (indivWxIcon.cloud || 0) + `&iconWxRain=` + (indivWxIcon.rain || 0) + `&iconWxStorm=` + (indivWxIcon.storm || 0) + `&iconWxSnow=` + (indivWxIcon.snow || 0) + `&iconWxWind=` + (indivWxIcon.wind || 0) + `&iconWxNight=` + (indivWxIcon.night || 0);
       items.forEach(function(it, i) {
         p += `&id` + i + `=` + it.id + `&en` + i + `=` + (it.enabled ? 1 : 0) + `&dur` + i + `=` + it.dur
       });
@@ -16225,14 +16289,17 @@
       notifCatRequest.catch(function(){});
     }
 
+    I18N_TR['Atinge ceasul pentru a aprecia piesa'] = 'Tap the clock to like the song';
+    I18N_TR['Reconectează Spotify pentru permisiunea de salvare.'] = 'Reconnect Spotify to grant permission to save songs.';
+    I18N_TR['Scale pentru jocuri'] = 'Game scales';
     var spotifyState = {mode:0,status:0}, spotifyTimer = null;
+    var spotifyCredentialsLoading = false, spotifyCredentialsGeneration = 0, spotifyDraftActive = false, spotifyCancelFlight = Promise.resolve(), spotifyPrepareFlight = null;
     function npSourceTab(tab) {
-      document.getElementById('np-connect-panel').style.display = tab === 'connect' ? '' : 'none';
-      document.getElementById('np-spotify-panel').style.display = tab === 'spotify' ? '' : 'none';
-      document.getElementById('np-tab-connect').classList.toggle('mbtn-fill', tab === 'connect');
-      document.getElementById('np-tab-spotify').classList.toggle('mbtn-fill', tab === 'spotify');
-      document.getElementById('np-tab-connect').classList.toggle('mbtn-ton', tab !== 'connect');
-      document.getElementById('np-tab-spotify').classList.toggle('mbtn-ton', tab !== 'spotify');
+      ['connect','spotify'].forEach(function(name){ var active=tab===name, panel=document.getElementById('np-'+name+'-panel');
+        document.getElementById('np-tab-'+name).setAttribute('aria-selected',active?'true':'false');
+        panel.style.display=active?'':'none'; if(active){panel.classList.remove('np-panel-enter');void panel.offsetWidth;panel.classList.add('np-panel-enter');}
+      });
+      document.querySelector('.np-tabs').classList.toggle('spotify',tab==='spotify');
     }
     async function spotifyRefresh() {
       try {
@@ -16240,54 +16307,84 @@
         spotifyState = await r.json();
         document.getElementById('np-connect-enabled').checked = spotifyState.mode === 0;
         document.getElementById('np-spotify-enabled').checked = spotifyState.mode === 1;
+        document.getElementById('np-spotify-liked').checked = !!spotifyState.showLiked;
+        document.getElementById('np-spotify-tap-like').checked = !!spotifyState.tapLike;
         var badge = document.getElementById('spotify-badge');
         badge.innerHTML = spotifyState.status === 2 ? '<svg viewBox="0 0 24 24" fill="currentColor" width="20" height="20" aria-hidden="true"><path d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z"/></svg>' : spotifyState.busy ? '…' : '!';
-        badge.style.color = spotifyState.status === 2 ? 'var(--pri-txt)' : 'var(--err, #ffb4ab)';
+        badge.classList.toggle('ok', spotifyState.status === 2);
         badge.title = i18nT(spotifyState.status === 2 ? 'Spotify este conectat.' : spotifyState.busy ? 'Se verifică Spotify…' : 'Spotify necesită atenție sau autorizare.');
-        var client = document.getElementById('spotify-client'); if (document.activeElement !== client && !client.value) client.value = spotifyState.clientId || '';
-        if (document.getElementById('spotify-credentials-dlg').classList.contains('open') && spotifyState.status === 2)
-          document.getElementById('spotify-message').textContent = i18nT('Spotify este conectat.');
-        else if (document.getElementById('spotify-credentials-dlg').classList.contains('open') && spotifyState.status === 3 && !spotifyState.busy)
-          document.getElementById('spotify-message').textContent = i18nT('Spotify necesită atenție sau autorizare.');
-      } catch (_) { document.getElementById('spotify-badge').textContent='!'; }
+      } catch (_) { var failed=document.getElementById('spotify-badge');failed.textContent='!';failed.classList.remove('ok'); }
     }
     async function setNpSource(mode) {
-      var next = spotifyState.mode === mode ? 2 : mode;
+      var next = spotifyState.mode === mode ? 1-mode : mode;
       try { var r=await fetch('/spotify/settings',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'mode='+next}); if(!r.ok)throw Error(); await spotifyRefresh(); }
       catch (_) { showToast(i18nT('Nu s-a putut salva configurația Spotify.')); }
     }
-    function openSpotifyCredentials() {
-      document.getElementById('spotify-client').value=spotifyState.clientId||'';
-      document.getElementById('spotify-secret').value=''; document.getElementById('spotify-secret').type='password';
+    async function setSpotifyLiked() {
+      var value=!spotifyState.showLiked;
+      try {var r=await fetch('/spotify/settings',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'showLiked='+(value?1:0)});if(!r.ok)throw Error();await spotifyRefresh();
+        if(value&&!spotifyState.likedAuthorized)showToast(i18nT('Reconectați Spotify pentru a verifica piesele apreciate.'));
+      }catch(_){showToast(i18nT('Nu s-a putut salva configurația Spotify.'));}
+    }
+    async function setSpotifyTapLike() {
+      var value=!spotifyState.tapLike;
+      try {var r=await fetch('/spotify/settings',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'tapLike='+(value?1:0)});if(!r.ok)throw Error();await spotifyRefresh();if(value)showToast(i18nT('Reconectează Spotify pentru permisiunea de salvare.'));}
+      catch(_){showToast(i18nT('Nu s-a putut salva configurația Spotify.'));}
+    }
+    async function openSpotifyCredentials() {
+      var client=document.getElementById('spotify-client'), secret=document.getElementById('spotify-secret');
+      var generation=++spotifyCredentialsGeneration;
+      spotifyCredentialsLoading=true;client.disabled=secret.disabled=true;client.value=secret.value='';secret.type='password';
       document.getElementById('spotify-callback').value='';
       document.getElementById('spotify-message').textContent='';
-      document.getElementById('spotify-auth-link').style.display='none';
+      document.getElementById('spotify-auth-link').style.display='none';document.getElementById('spotify-callback-wrap').style.display='none';
+      document.getElementById('spotify-connect-btn').disabled=true;spotifyDraftActive=false;
       document.getElementById('spotify-credentials-scrim').classList.add('open');
       document.getElementById('spotify-credentials-dlg').classList.add('open');
+      try {var r=await fetch('/spotify/credentials',{method:'POST',cache:'no-store'});if(!r.ok)throw Error();var d=await r.json();
+        if(generation!==spotifyCredentialsGeneration)return;
+        client.value=d.clientId||'';secret.value=d.secret||'';
+      } catch(_){if(generation===spotifyCredentialsGeneration)document.getElementById('spotify-message').textContent=i18nT('Nu s-a putut salva configurația Spotify.');}
+      finally {if(generation===spotifyCredentialsGeneration){spotifyCredentialsLoading=false;client.disabled=secret.disabled=false;}}
     }
-    function closeSpotifyCredentials() {
+    async function closeSpotifyCredentials(committed) {
+      ++spotifyCredentialsGeneration;spotifyCredentialsLoading=false;if(spotifyPrepareFlight)try{await spotifyPrepareFlight;}catch(_){}await spotifyCancelFlight;
+      if(spotifyDraftActive&&!committed){spotifyDraftActive=false;try{await fetch('/spotify/cancel',{method:'POST'});}catch(_){}}
       document.getElementById('spotify-secret').value=''; document.getElementById('spotify-callback').value='';
       document.getElementById('spotify-credentials-scrim').classList.remove('open');
       document.getElementById('spotify-credentials-dlg').classList.remove('open');
     }
     function toggleSpotifySecret() { var e=document.getElementById('spotify-secret'); e.type=e.type==='password'?'text':'password'; }
-    async function saveSpotifyCredentials() {
-      var msg=document.getElementById('spotify-message'), body=new URLSearchParams({client:document.getElementById('spotify-client').value.trim(),secret:document.getElementById('spotify-secret').value.trim()});
-      try { var r=await fetch('/spotify/settings',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:body}); if(!r.ok)throw Error(); document.getElementById('spotify-secret').value=''; msg.textContent=i18nT('Datele au fost salvate.'); await spotifyRefresh(); }
-      catch (_) { msg.textContent=i18nT('Nu s-a putut salva configurația Spotify.'); }
-    }
-    async function prepareSpotifyAuthorization() {
+    function spotifyDraftChanged(){if(!spotifyDraftActive)return;++spotifyCredentialsGeneration;spotifyDraftActive=false;spotifyCancelFlight=fetch('/spotify/cancel',{method:'POST'}).catch(function(){});
+      document.getElementById('spotify-callback').value='';document.getElementById('spotify-callback-wrap').style.display='none';document.getElementById('spotify-connect-btn').disabled=true;document.getElementById('spotify-auth-link').style.display='none';}
+    function spotifyCallbackChanged(){var ok=false;try{var u=new URL(document.getElementById('spotify-callback').value.trim());var correct=u.protocol==='http:'&&u.hostname==='127.0.0.1'&&u.port==='8888'&&u.pathname==='/callback';var err=correct&&u.searchParams.get('error');if(err)document.getElementById('spotify-message').textContent=i18nT(err==='server_error'?'Spotify a raportat o eroare internă. Încercați o autorizare nouă.':'Spotify a refuzat autorizarea.');else if(correct)document.getElementById('spotify-message').textContent='';ok=spotifyDraftActive&&correct&&!!u.searchParams.get('code')&&!!u.searchParams.get('state');}catch(_){}document.getElementById('spotify-connect-btn').disabled=!ok;}
+    function prepareSpotifyAuthorization(){if(!spotifyPrepareFlight)spotifyPrepareFlight=prepareSpotifyAuthorizationImpl().finally(function(){spotifyPrepareFlight=null;});return spotifyPrepareFlight;}
+    async function prepareSpotifyAuthorizationImpl() {
       var msg=document.getElementById('spotify-message');
-      try { var r=await fetch('/spotify/authorize',{method:'POST'}); if(!r.ok)throw Error(); var data=await r.json(); var link=document.getElementById('spotify-auth-link');link.href=data.url;link.style.display='block';msg.textContent=i18nT('Deschideți Spotify, autorizați accesul, apoi copiați adresa de întoarcere.'); }
-      catch (_) { msg.textContent=i18nT('Nu s-a putut autoriza Spotify.'); }
+      var client=document.getElementById('spotify-client').value.trim(), secret=document.getElementById('spotify-secret').value.trim();
+      if(!/^[a-f0-9]{32}$/i.test(client)||!/^[a-f0-9]{32}$/i.test(secret)){msg.textContent=i18nT('Introduceți Client ID și Client Secret complete.');return;}
+      var generation=spotifyCredentialsGeneration, popup=window.open('about:blank','_blank');if(popup)popup.opener=null;
+      document.getElementById('spotify-client').disabled=document.getElementById('spotify-secret').disabled=true;
+      try {await spotifyCancelFlight;spotifyDraftActive=true;var r=await fetch('/spotify/authorize',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({client:client,secret:secret})}); if(!r.ok)throw Error(); var data=await r.json();var url=new URL(data.url);if(url.protocol!=='https:'||url.hostname!=='accounts.spotify.com')throw Error();
+        if(generation!==spotifyCredentialsGeneration){if(popup)popup.close();spotifyDraftActive=false;spotifyCancelFlight=fetch('/spotify/cancel',{method:'POST'}).catch(function(){});return;}
+        spotifyDraftActive=true;document.getElementById('spotify-callback-wrap').style.display='';document.getElementById('spotify-callback').value='';spotifyCallbackChanged();
+        var link=document.getElementById('spotify-auth-link');link.href=url.href;if(popup)popup.location.href=url.href;else link.style.display='block';msg.textContent=''; }
+      catch (_) {if(popup)popup.close();if(spotifyDraftActive){spotifyDraftActive=false;spotifyCancelFlight=fetch('/spotify/cancel',{method:'POST'}).catch(function(){});}msg.textContent=i18nT('Nu s-a putut autoriza Spotify.'); }
+      finally {document.getElementById('spotify-client').disabled=document.getElementById('spotify-secret').disabled=false;}
     }
     async function finishSpotifyAuthorization() {
       var msg=document.getElementById('spotify-message');
       try { var u=new URL(document.getElementById('spotify-callback').value.trim()); if(u.protocol!=='http:'||u.hostname!=='127.0.0.1'||u.port!=='8888'||u.pathname!=='/callback') throw Error();
+        var err=u.searchParams.get('error');if(err){msg.textContent=i18nT(err==='server_error'?'Spotify a raportat o eroare internă. Încercați o autorizare nouă.':'Spotify a refuzat autorizarea.');return;}
         var code=u.searchParams.get('code'),state=u.searchParams.get('state');if(!code||!state)throw Error();
-        var r=await fetch('/spotify/callback',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({code:code,state:state})});
-        if(r.status===503){msg.textContent=i18nT('Așteptați finalizarea cererii și încercați din nou.');return;} if(!r.ok)throw Error();
-        document.getElementById('spotify-callback').value='';msg.textContent=i18nT('Se verifică Spotify…');await spotifyRefresh();
+        var generation=spotifyCredentialsGeneration, button=document.getElementById('spotify-connect-btn');button.disabled=true;msg.textContent=i18nT('Se verifică Spotify…');
+        var r;for(var i=0;i<45;i++){r=await fetch('/spotify/callback',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({code:code,state:state})});if(r.status!==503)break;await new Promise(function(resolve){setTimeout(resolve,700)});if(generation!==spotifyCredentialsGeneration)return;}
+        if(!r.ok)throw Error();msg.textContent=i18nT('Se verifică Spotify…');
+        for(var n=0;n<45;n++){await new Promise(function(resolve){setTimeout(resolve,1000)});if(generation!==spotifyCredentialsGeneration)return;
+          var stateResponse=await fetch('/spotify/state',{cache:'no-store'});if(!stateResponse.ok)throw Error();var current=await stateResponse.json();
+          if(current.attempt===2){spotifyDraftActive=false;await closeSpotifyCredentials(true);await spotifyRefresh();return;}
+          if(current.attempt===3){msg.textContent=i18nT('Nu s-a putut autoriza Spotify.');spotifyDraftChanged();return;}}
+        msg.textContent=i18nT('Nu s-a putut autoriza Spotify.');
       } catch (_) { msg.textContent=i18nT('Adresa de autorizare nu este validă.'); }
     }
     function openNpSettingsDlg(e) {
@@ -16377,6 +16474,9 @@
     }, {
       key: `nowplayingSpotify`,
       label: `Spotify`
+    }, {
+      key: `nowplayingLiked`,
+      label: `Piese apreciate`
     }];
 
     function buildNpIconSettingsList() {
@@ -19423,6 +19523,7 @@
           indivIcon.nowplayingMusic = s.iconSelNpMusic || 0;
           indivIcon.nowplayingPaused = s.iconSelNpPaused || 0;
           indivIcon.nowplayingSpotify = s.iconSelNpSpotify || 0;
+          indivIcon.nowplayingLiked = s.iconSelNpLiked || 0;
           indivIcon.nowplayingVideo = s.iconSelNpVideo || 0;
           indivIcon.pressure = s.iconSelPressure || 0;
           indivIcon.currency = s.iconSelCurrency || 0;
@@ -19477,6 +19578,13 @@
           refreshSsTilePreview()
         }
         if (s.ets2Enabled !== void 0) {
+          gaugeMerged = !!s.gaugeMerged;
+          gaugeBeamMerged = !!s.gaugeBeamMerged;
+          if (gaugeMerged) {
+            PRIO_META.ets2.name = `Gauge`;
+            PRIO_META.ets2.desc = i18nT(`Viteza din jocul aflat în prim-plan`);
+            SCROLL_TILES.forEach(function(t){if (t.key === `ets2`) t.label = `Gauge`});
+          }
           ets2En = s.ets2Enabled;
           var ec = document.getElementById(`ets2-cb`);
           if (ec) ec.checked = ets2En
@@ -19489,6 +19597,13 @@
           if (vc) vc.checked = vmEn
         }
         if (s.browserDownloadsEnabled !== void 0) {
+          downloadsMerged = !!s.downloadsMerged;
+          downloadsPriority = s.downloadsPriority === 1 ? 1 : 0;
+          if (downloadsMerged) {
+            PRIO_META.browserdownloads.name = i18nT(`Descărcări`);
+            PRIO_META.browserdownloads.desc = i18nT(`Progresul descărcărilor din browser și qBittorrent`);
+            SCROLL_TILES.forEach(function(t){if (t.key === `browserdownloads`) t.label = i18nT(`Descărcări`)});
+          }
           browserDownloadsEn = !!s.browserDownloadsEnabled;
           var bdc = document.getElementById(`browserdownload-cb`);
           if (bdc) bdc.checked = browserDownloadsEn
@@ -19895,6 +20010,11 @@
     // Progress - two rows that grow; Underline Progress - the same in a frame
     // that marks where 100% is; Underline Progress (Cutted Edges) - that frame
     // without its four corner dots.
+    var gaugeMerged = false, gaugeBeamMerged = false;
+    function groupedLegacy(key) {
+      return (downloadsMerged && key === `qbittorrent`) || (gaugeBeamMerged && key === `beamng`) || (gaugeMerged && [`assetto`, `nfsu2`, `nfsmw`, `nfsc`].includes(key));
+    }
+    var downloadsMerged = false, downloadsPriority = 0, downloadsTab = `browser`;
     var barSettKey = `browserdownloads`,
       BAR_SETT = {
         browserdownloads: { title: `Browser Downloads`, tip: `Setări Browser Downloads`, arg: `bdBarStyle` },
@@ -19907,10 +20027,48 @@
       return key === `browserdownloads` ? bdBarStyleV : key === `qbittorrent` ? qbitBarStyleV : key === `bambu` ? bambuBarStyleV : null
     }
 
+    function downloadsSelectTab(tab) {
+      downloadsTab = tab;
+      document.getElementById(`downloads-tabs`).classList.toggle(`spotify`, tab === `torrent`);
+      [ `browser`, `torrent` ].forEach(function(name) {
+        document.getElementById(`downloads-tab-` + name).setAttribute(`aria-selected`, name === tab ? `true` : `false`);
+      });
+      document.getElementById(`downloads-priority-label`).textContent = tab === `browser` ? i18nT(`Prioritizează browserul`) : i18nT(`Prioritizează qBittorrent`);
+      document.getElementById(`downloads-priority-hint`).textContent = i18nT(`Cealaltă sursă este folosită când aceasta nu descarcă.`);
+      document.getElementById(`downloads-priority-cb`).checked = downloadsPriority === (tab === `browser` ? 0 : 1);
+    }
+    function downloadsTogglePriority() {
+      var selected = downloadsTab === `browser` ? 0 : 1;
+      downloadsPriority = downloadsPriority === selected ? 1 - selected : selected;
+      downloadsSelectTab(downloadsTab);
+      postTileManagerMutation(`/downloadsettings`, `priority=` + downloadsPriority,
+        `Modificările nu au fost salvate. Verificați conexiunea și reîncercați.`);
+    }
+    function openDownloadsIconSettings() {
+      var list = document.getElementById(`downloads-icon-list`); list.innerHTML = ``;
+      document.getElementById(`downloads-icon-title`).textContent = i18nT(`Descărcări`) + ` - ` + i18nT(`Iconiță`);
+      document.getElementById(`downloads-icon-heading`).innerHTML = PRIO_META.browserdownloads.svg;
+      [{key:`browserdownloads`, label:`Browser`},{key:`qbittorrent`, label:`qBittorrent`}].forEach(function(item) {
+        var row = document.createElement(`div`); row.className = `li`; row.style.cursor = `pointer`;
+        row.onclick = function(){openIconPicker(`tile`, item.key, item.label)};
+        row.innerHTML = `<div class="li-body"><div class="li-head">` + item.label + `</div><div class="li-sub">` + iconSettingDescription(indivIcon[item.key], item.key) + `</div></div><div class="li-trail">` + iconPreviewFor(item.key, false) + `</div>`;
+        list.appendChild(row);
+      });
+      document.getElementById(`downloads-icon-scrim`).classList.add(`open`);
+      document.getElementById(`downloads-icon-dlg`).classList.add(`open`);
+    }
+    function closeDownloadsIconSettings() {
+      document.getElementById(`downloads-icon-scrim`).classList.remove(`open`);
+      document.getElementById(`downloads-icon-dlg`).classList.remove(`open`);
+      buildIconSettingsList();
+    }
+
     function openBarSettingsDlg(e, key) {
       if (e) e.stopPropagation();
       barSettKey = BAR_SETT[key] ? key : `browserdownloads`;
-      document.getElementById(`bar-sett-title`).textContent = BAR_SETT[barSettKey].title;
+      document.getElementById(`bar-sett-title`).textContent = downloadsMerged && barSettKey === `browserdownloads` ? i18nT(`Descărcări`) : BAR_SETT[barSettKey].title;
+      document.getElementById(`downloads-source-settings`).hidden = !(downloadsMerged && barSettKey === `browserdownloads`);
+      downloadsSelectTab(`browser`);
       document.getElementById(`bar-sett-icon`).innerHTML = PRIO_META[barSettKey].svg.replace(/width="20"/, `width="24"`).replace(/height="20"/, `height="24"`);
       document.getElementById(`bar-style-select`).value = String(barStyleOf(barSettKey) || 0);
       document.getElementById(`bar-sett-scrim`).classList.add(`open`);
@@ -20017,11 +20175,12 @@
       speedSettKey = SPEED_SETT[key] ? key : `ets2`;
       var meta = SPEED_SETT[speedSettKey],
         look = speedLook(speedSettKey);
-      document.getElementById(`speed-sett-title`).textContent = meta.title;
+      document.getElementById(`speed-sett-title`).textContent = gaugeMerged && speedSettKey === `ets2` ? `Gauge` : meta.title;
       document.getElementById(`speed-sett-icon`).setAttribute(`d`, meta.path);
       document.getElementById(`speed-unit-select`).value = look.mph ? `1` : `0`;
       document.getElementById(`speed-gauge-select`).value = String(look.gauge);
       document.getElementById(`speed-full-input`).value = look.full;
+      document.getElementById(`gauge-scales-button`).style.display = gaugeMerged && speedSettKey === `ets2` ? `` : `none`;
       // These integrations are configured in Octoglow Connect, so their web
       // popups do not need an Info button.
       document.getElementById(`speed-sett-info`).style.display =
@@ -20078,6 +20237,19 @@
       postSpeedSetting(speedSettKey + `GaugeFull=` + v, i18nT(`Nu s-a putut salva stilul de afișaj`))
     }
 
+    function openGaugeScales() {
+      var list = document.getElementById(`gauge-scales-list`); list.innerHTML = ``;
+      [[`ets2`,`Euro Truck Simulator 2`],[`beamng`,`BeamNG.drive`],[`assetto`,`Assetto Corsa`],[`nfsu2`,`NFS Underground 2`],[`nfsmw`,`NFS Most Wanted`],[`nfsc`,`NFS Carbon`]].forEach(function(item) {
+        var row=document.createElement(`div`); row.className=`mdd-tf-wrap`; row.style.marginBottom=`12px`;
+        var label=document.createElement(`label`); label.className=`mdd-label`; label.textContent=item[1]+` (km/h)`;
+        var input=document.createElement(`input`); input.className=`mdd-input`; input.type=`number`; input.min=40; input.max=500; input.step=10; input.value=speedLook(item[0]).full;
+        input.onchange=function(){var v=Math.max(40,Math.min(500,parseInt(input.value,10)||speedLook(item[0]).def));input.value=v;setSpeedLook(item[0],`full`,v);postSpeedSetting(item[0]+`GaugeFull=`+v,i18nT(`Nu s-a putut salva stilul de afișaj`));if(item[0]===`ets2`)document.getElementById(`speed-full-input`).value=v};
+        row.appendChild(label);row.appendChild(input);list.appendChild(row);
+      });
+      document.getElementById(`gauge-scales-scrim`).classList.add(`open`);document.getElementById(`gauge-scales-dlg`).classList.add(`open`);
+    }
+    function closeGaugeScales(){document.getElementById(`gauge-scales-scrim`).classList.remove(`open`);document.getElementById(`gauge-scales-dlg`).classList.remove(`open`)}
+
     function saveSpeedUnit() {
       var mph = document.getElementById(`speed-unit-select`).value === `1`;
       setSpeedLook(speedSettKey, `mph`, mph);
@@ -20123,12 +20295,13 @@
         setTimeout(pollBrowserDownloads, 2e3);
         return
       }
-      fetchTileManagerPoll(`/browserdownloadstate`).then(function(s) {
+      Promise.all([fetchTileManagerPoll(`/browserdownloadstate`), downloadsMerged ? fetchTileManagerPoll(`/qbitstate`).catch(function(){return null}) : Promise.resolve(null)]).then(function(values) {
+        var s = values[0], torrent = values[1], source = downloadsPriority === 1 && torrent && torrent.active ? torrent : s.active ? s : torrent && torrent.active ? torrent : s;
         browserDownloadsEn = !!s.enabled;
         var sub = document.getElementById(`browserdownload-sub`),
           cb = document.getElementById(`browserdownload-cb`);
         if (cb) cb.checked = browserDownloadsEn;
-        if (sub) sub.textContent = priorityLine(`browserdownloads`, !!s.enabled, s.active ? `Activ - ` + (s.progress || 0) + `%` : `Inactiv`)
+        if (sub) sub.textContent = priorityLine(`browserdownloads`, !!s.enabled, source.active ? `Activ - ` + (source.progress || 0) + `%` : `Inactiv`)
       }).catch(function() {}).then(function() { setTimeout(pollBrowserDownloads, 2e3) })
     }
 
@@ -20288,7 +20461,7 @@
         setTimeout(pollEts2, 3e3);
         return
       }
-      fetchTileManagerPoll(`/ets2state`).then(function(s) {
+      fetchTileManagerPoll(gaugeMerged ? `/gaugestate` : `/ets2state`).then(function(s) {
         var sub = document.getElementById(`ets2-sub`);
         if (!sub) return;
         if (!s.enabled) {

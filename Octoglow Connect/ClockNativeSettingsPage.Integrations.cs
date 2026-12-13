@@ -30,18 +30,18 @@ public sealed partial class ClockNativeSettingsPage
                                   state.Tiles().Any(tile => tile.Id == 3 && tile.Enabled);
         var obsAvailable = state.Bool("obsEnabled") && TileInManager(state, "obs");
         var browserDownloadsAvailable = state.Bool("browserDownloadsEnabled") && TileInManager(state, "browserdownloads");
-        var qbitAvailable = state.Bool("qbitEnabled") && TileInManager(state, "qbittorrent");
+        var qbitAvailable = state.Bool("qbitEnabled") && TileInManager(state, state.Bool("downloadsMerged") ? "browserdownloads" : "qbittorrent");
         var bambuAvailable = state.Bool("bambuEnabled") && TileInManager(state, "bambu");
         // For the circuit tile - switched on by its own row in the Tile Manager -
         // or the In-game FPS priority tile, which shows the same frame rate.
         var afterburnerAvailable = (TileInManager(state, "14") && state.Tiles().Any(tile => tile.Id == 14 && tile.Enabled)) ||
                                    (state.Bool("gameFpsEnabled") && TileInManager(state, "gamefps"));
         var ets2Available = state.Bool("ets2Enabled") && TileInManager(state, "ets2");
-        var beamNgAvailable = state.Bool("beamngEnabled") && TileInManager(state, "beamng");
-        var assettoAvailable = state.Bool("assettoEnabled") && TileInManager(state, "assetto");
-        var nfsu2Available = state.Bool("nfsu2Enabled") && TileInManager(state, "nfsu2");
-        var nfsMwAvailable = state.Bool("nfsmwEnabled") && TileInManager(state, "nfsmw");
-        var nfsCarbonAvailable = state.Bool("nfscEnabled") && TileInManager(state, "nfsc");
+        var beamNgAvailable = state.Bool("beamngEnabled") && TileInManager(state, state.Bool("gaugeBeamMerged") ? "ets2" : "beamng");
+        var assettoAvailable = state.Bool("assettoEnabled") && TileInManager(state, state.Bool("gaugeMerged") ? "ets2" : "assetto");
+        var nfsu2Available = state.Bool("nfsu2Enabled") && TileInManager(state, state.Bool("gaugeMerged") ? "ets2" : "nfsu2");
+        var nfsMwAvailable = state.Bool("nfsmwEnabled") && TileInManager(state, state.Bool("gaugeMerged") ? "ets2" : "nfsmw");
+        var nfsCarbonAvailable = state.Bool("nfscEnabled") && TileInManager(state, state.Bool("gaugeMerged") ? "ets2" : "nfsc");
         var voicemeeterAvailable = state.Bool("voicemeeterEnabled") && TileInManager(state, "voicemeeter");
         TextBlock? obsStatus = null;
         TextBlock? browserStatus = null;
@@ -78,7 +78,20 @@ public sealed partial class ClockNativeSettingsPage
 
         // No page of its own: whether the browser extension is connected is all
         // there is to see, besides the guide to loading it.
-        if (Listed(browserDownloadsAvailable))
+        if (state.Bool("downloadsMerged") && Listed(browserDownloadsAvailable))
+        {
+            apps.Add(IntegrationAvailability(_ => NavCard(PriorityGlyph("browserdownloads"), L("Descărcări", "Downloads"),
+                browserDownloadsAvailable ? null : IntegrationOffReason(), () => OpenLocalSubPage(
+                    L("Descărcări", "Downloads"), L("Configurează sursele descărcărilor.", "Configure download sources."), () =>
+                    {
+                        Add(IntegrationAvailability(guide => SettingsCard(PriorityGlyph("browserdownloads"), "Browser",
+                            browserDownloadsAvailable ? null : IntegrationOffReason(), Trailing(guide, ValueText(ActiveText(BrowserDownloadsBridge.Snapshot().BrowserConnected)))),
+                            browserDownloadsAvailable, ClockSettingsSection.BrowserDownloadsGuide));
+                        Add(IntegrationCard(ClockSettingsSection.QBittorrent, qbitAvailable, ValueText(QbitShortText(QBittorrentStatus.Current))));
+                        return null;
+                    }, PriorityGlyph("browserdownloads"))), browserDownloadsAvailable, null));
+        }
+        else if (!state.Bool("downloadsMerged") && Listed(browserDownloadsAvailable))
         {
             if (browserDownloadsAvailable) browserStatus = ValueText(ActiveText(BrowserDownloadsBridge.Snapshot().BrowserConnected));
             apps.Add(IntegrationAvailability(guide => SettingsCard(PriorityGlyph("browserdownloads"), "Browser Downloads",
@@ -88,7 +101,7 @@ public sealed partial class ClockNativeSettingsPage
 
         // Its connection state, not only active or not: a wrong password or a
         // WebUI that is off is what someone setting it up needs to see.
-        if (state.Has("qbitEnabled") && Listed(qbitAvailable))
+        if (!state.Bool("downloadsMerged") && state.Has("qbitEnabled") && Listed(qbitAvailable))
         {
             if (qbitAvailable) qbitStatus = ValueText(QbitShortText(QBittorrentStatus.Current));
             apps.Add(IntegrationCard(ClockSettingsSection.QBittorrent, qbitAvailable, qbitStatus));
@@ -119,19 +132,55 @@ public sealed partial class ClockNativeSettingsPage
         if (Listed(voicemeeterAvailable))
             apps.Add(IntegrationCard(ClockSettingsSection.Voicemeeter, voicemeeterAvailable, null));
 
-        if (Listed(ets2Available))
+        if (state.Bool("gaugeMerged") && Listed(ets2Available))
+        {
+            games.Add(IntegrationAvailability(_ => NavCard(PriorityGlyph("ets2"), "Gauge",
+                ets2Available ? null : IntegrationOffReason(), () => OpenLocalSubPage("Gauge",
+                    L("Configurează jocurile. Ceasul afișează doar jocul aflat în prim-plan.", "Configure the games. The clock shows only the foreground game."), () =>
+                    {
+                        string GaugeStatus(bool receiving, string process, string normal) => receiving && !ForegroundGame.IsFocused(process)
+                            ? L("În fundal", "In background") : normal;
+                        var gaugeAssetto = ValueText("");
+                        var gaugeU2 = ValueText("");
+                        var gaugeMw = ValueText("");
+                        var gaugeCarbon = ValueText("");
+                        var gaugeBeam = ValueText("");
+                        Add(IntegrationCard(ClockSettingsSection.Ets2, ets2Available, null));
+                        if (state.Bool("gaugeBeamMerged")) Add(IntegrationCard(ClockSettingsSection.BeamNg, beamNgAvailable, gaugeBeam));
+                        Add(IntegrationCard(ClockSettingsSection.AssettoCorsa, assettoAvailable, gaugeAssetto));
+                        Add(IntegrationCard(ClockSettingsSection.Nfsu2, nfsu2Available, gaugeU2));
+                        Add(IntegrationCard(ClockSettingsSection.NfsMw, nfsMwAvailable, gaugeMw));
+                        Add(IntegrationCard(ClockSettingsSection.NfsCarbon, nfsCarbonAvailable, gaugeCarbon));
+                        var gaugeTimer = DispatcherQueue.CreateTimer();
+                        gaugeTimer.Interval = TimeSpan.FromSeconds(1);
+                        void RefreshGaugeStatus() {
+                            gaugeBeam.Text = BeamNgStatus.Receiving && !ForegroundGame.IsBeamNgFocused()
+                                ? L("În fundal", "In background") : ActiveText(BeamNgStatus.Receiving);
+                            gaugeAssetto.Text = GaugeStatus(AssettoCorsaStatus.Receiving, AssettoCorsaTelemetry.ProcessName, ActiveText(AssettoCorsaStatus.Receiving));
+                            var u2 = Nfsu2Status.Current; var mw = NfsMwStatus.Current; var carbon = NfsCarbonStatus.Current;
+                            gaugeU2.Text = GaugeStatus(u2.Game.State == Nfsu2State.Driving, Nfsu2Telemetry.ProcessName, Nfsu2ShortText(u2));
+                            gaugeMw.Text = GaugeStatus(mw.Game.State == NfsMwState.Driving, NfsMwTelemetry.ProcessName, NfsMwShortText(mw));
+                            gaugeCarbon.Text = GaugeStatus(carbon.Game.State == NfsCarbonState.Driving, NfsCarbonTelemetry.ProcessName, NfsCarbonShortText(carbon));
+                        }
+                        gaugeTimer.Tick += (_, _) => RefreshGaugeStatus();
+                        RefreshGaugeStatus();
+                        gaugeTimer.Start();
+                        return gaugeTimer.Stop;
+                    }, PriorityGlyph("ets2"))), ets2Available, null));
+        }
+        else if (!state.Bool("gaugeMerged") && Listed(ets2Available))
             games.Add(IntegrationCard(ClockSettingsSection.Ets2, ets2Available, null));
 
         // Active while OutGauge packets arrive. A clock whose firmware predates
         // the tile gets no card for it.
-        if (state.Has("beamngEnabled") && Listed(beamNgAvailable))
+        if (!state.Bool("gaugeBeamMerged") && state.Has("beamngEnabled") && Listed(beamNgAvailable))
         {
             if (beamNgAvailable) beamNgStatus = ValueText(ActiveText(BeamNgStatus.Receiving));
             games.Add(IntegrationCard(ClockSettingsSection.BeamNg, beamNgAvailable, beamNgStatus));
         }
 
         // Active while the car's speed comes in: a session being driven.
-        if (state.Has("assettoEnabled") && Listed(assettoAvailable))
+        if (!state.Bool("gaugeMerged") && state.Has("assettoEnabled") && Listed(assettoAvailable))
         {
             if (assettoAvailable) assettoStatus = ValueText(ActiveText(AssettoCorsaStatus.Receiving));
             games.Add(IntegrationCard(ClockSettingsSection.AssettoCorsa, assettoAvailable, assettoStatus));
@@ -139,17 +188,17 @@ public sealed partial class ClockNativeSettingsPage
 
         // Whether the game is found, supported, in a race: the speed counts as
         // coming in only once it can be read and passes its checks.
-        if (state.Has("nfsu2Enabled") && Listed(nfsu2Available))
+        if (!state.Bool("gaugeMerged") && state.Has("nfsu2Enabled") && Listed(nfsu2Available))
         {
             if (nfsu2Available) nfsu2Status = ValueText(Nfsu2ShortText(Nfsu2Status.Current));
             games.Add(IntegrationCard(ClockSettingsSection.Nfsu2, nfsu2Available, nfsu2Status));
         }
-        if (state.Has("nfsmwEnabled") && Listed(nfsMwAvailable))
+        if (!state.Bool("gaugeMerged") && state.Has("nfsmwEnabled") && Listed(nfsMwAvailable))
         {
             if (nfsMwAvailable) nfsMwStatus = ValueText(NfsMwShortText(NfsMwStatus.Current));
             games.Add(IntegrationCard(ClockSettingsSection.NfsMw, nfsMwAvailable, nfsMwStatus));
         }
-        if (state.Has("nfscEnabled") && Listed(nfsCarbonAvailable))
+        if (!state.Bool("gaugeMerged") && state.Has("nfscEnabled") && Listed(nfsCarbonAvailable))
         {
             if (nfsCarbonAvailable) nfsCarbonStatus = ValueText(NfsCarbonShortText(NfsCarbonStatus.Current));
             games.Add(IntegrationCard(ClockSettingsSection.NfsCarbon, nfsCarbonAvailable, nfsCarbonStatus));

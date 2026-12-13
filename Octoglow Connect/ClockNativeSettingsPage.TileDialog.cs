@@ -325,7 +325,8 @@ public sealed partial class ClockNativeSettingsPage
             "nfsu2" => state => BuildSpeedTileContent(state, "nfsu2"),
             "nfsmw" => state => BuildSpeedTileContent(state, "nfsmw"),
             "nfsc" => state => BuildSpeedTileContent(state, "nfsc"),
-            "browserdownloads" or "qbittorrent" or "bambu" => state => BuildBarStyleContent(state, key),
+            "browserdownloads" => state => { if (state.Bool("downloadsMerged")) BuildDownloadsContent(state); else BuildBarStyleContent(state, key); },
+            "qbittorrent" or "bambu" => state => BuildBarStyleContent(state, key),
             _ => null,
         };
         if (content is not null)
@@ -358,6 +359,31 @@ public sealed partial class ClockNativeSettingsPage
         "qbittorrent" => "qbitBarStyle",
         _ => "bambuBarStyle",
     };
+
+    private void BuildDownloadsContent(ClockDeviceState state)
+    {
+        var browserTab = new Microsoft.UI.Xaml.Controls.Primitives.ToggleButton { Content = "Browser", IsChecked = true, MinWidth = 110 };
+        var torrentTab = new Microsoft.UI.Xaml.Controls.Primitives.ToggleButton { Content = "qBittorrent", MinWidth = 110 };
+        var browserSwitch = Toggle(state.Int("downloadsPriority") == 0);
+        var torrentSwitch = Toggle(state.Int("downloadsPriority") == 1);
+        var browser = new StackPanel { Spacing = 8 };
+        var torrent = new StackPanel { Spacing = 8, Visibility = Visibility.Collapsed };
+        var description = L("Cealaltă sursă este folosită când aceasta nu descarcă.", "The other source is used when this one is not downloading.");
+        browser.Children.Add(SettingsCard("\uE896", L("Prioritizează browserul", "Prioritize Browser"), description, browserSwitch));
+        torrent.Children.Add(SettingsCard("\uEBD3", L("Prioritizează qBittorrent", "Prioritize qBittorrent"), description, torrentSwitch));
+        void SelectTab(bool useTorrent) { browserTab.IsChecked = !useTorrent; torrentTab.IsChecked = useTorrent; browser.Visibility = useTorrent ? Visibility.Collapsed : Visibility.Visible; torrent.Visibility = useTorrent ? Visibility.Visible : Visibility.Collapsed; }
+        browserTab.Click += (_, _) => SelectTab(false);
+        torrentTab.Click += (_, _) => SelectTab(true);
+        bool updating = false;
+        void SetPriority(int value) {
+            updating = true; browserSwitch.IsOn = value == 0; torrentSwitch.IsOn = value == 1; updating = false;
+            QueueSave("downloads-priority", token => Post(token, "/downloadsettings", ("priority", Str(value))), 0);
+        }
+        browserSwitch.Toggled += (_, _) => { if (!updating) SetPriority(browserSwitch.IsOn ? 0 : 1); };
+        torrentSwitch.Toggled += (_, _) => { if (!updating) SetPriority(torrentSwitch.IsOn ? 1 : 0); };
+        Add(Inline(browserTab, torrentTab)); Add(browser); Add(torrent);
+        BuildBarStyleContent(state, "browserdownloads");
+    }
 
     private void BuildBarStyleContent(ClockDeviceState state, string tile)
     {

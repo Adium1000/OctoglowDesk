@@ -427,7 +427,7 @@ public static class AfterburnerReader
 // HKCU\System\GameConfigStore\Children, filled in as games are first run) or
 // fills its whole screen, as games in full screen or borderless mode do.
 // A maximised window does not count: it is an ordinary window, taskbar or not.
-internal static class ForegroundGame
+internal static partial class ForegroundGame
 {
     private const uint ProcessQueryLimitedInformation = 0x1000;
     private const uint MonitorDefaultToNearest = 2;

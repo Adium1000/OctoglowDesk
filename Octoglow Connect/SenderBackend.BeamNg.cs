@@ -34,6 +34,7 @@ public partial class SenderBackend
         var loggedBadPacket = false;
         var loggedUnsupported = false;
         var holdUntil = DateTime.MinValue;
+        var lastPacketAt = DateTime.MinValue;
         string? problem = null;
 
         void CloseSocket()
@@ -43,13 +44,15 @@ public partial class SenderBackend
             pending = null;
             boundPort = 0;
             boundAddress = "";
+            lastPacketAt = DateTime.MinValue;
         }
 
         void Take(byte[] datagram, DateTime now)
         {
             if (OutGaugePacket.TryParse(datagram, out var packet))
             {
-                planner.OnSpeed(packet.SpeedKmh, now);
+                lastPacketAt = now;
+                if (ForegroundGame.IsBeamNgFocused()) planner.OnSpeed(packet.SpeedKmh, now);
                 return;
             }
             if (loggedBadPacket) return;
@@ -119,7 +122,8 @@ public partial class SenderBackend
                 }
 
                 now = DateTime.UtcNow;
-                var receiving = planner.Receiving(now);
+                if (!ForegroundGame.IsBeamNgFocused()) planner.Silence();
+                var receiving = now - lastPacketAt <= SpeedTilePlanner.PacketsStaleAfter;
                 if (receiving != wasReceiving)
                 {
                     wasReceiving = receiving;
@@ -160,6 +164,15 @@ public partial class SenderBackend
         }
         finally
         {
+            if (planner.Showing)
+            {
+                try
+                {
+                    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+                    await SendBeamNgAsync(SpeedSend.Stop, timeout.Token);
+                }
+                catch { /* The clock expires the last value if it is unreachable. */ }
+            }
             CloseSocket();
             BeamNgStatus.Set(false, ConfigStore.BeamNgOutGaugePort, null);
         }

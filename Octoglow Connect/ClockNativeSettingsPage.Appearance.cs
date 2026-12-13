@@ -187,6 +187,13 @@ public sealed partial class ClockNativeSettingsPage
             ? L("Activați notificările și iconițele tile-ului.", "Enable notifications and tile icons.") : null,
             (tile, reason) =>
             {
+                if (tile.Key == "browserdownloads" && state.Bool("downloadsMerged"))
+                {
+                    var downloads = NavCard(TileSettingsGlyph(tile.Key), TileSettingsTitle(tile.Key), reason,
+                        () => _ = ShowDownloadsIconsAsync(state));
+                    if (reason is not null) { downloads.Opacity = 0.45; downloads.IsEnabled = false; }
+                    return downloads;
+                }
                 if (tile.Key != "notif") return null;
                 var row = NavCard(TileSettingsGlyph(tile.Key), TileSettingsTitle(tile.Key), reason,
                     () => _ = ShowNotificationChoiceAsync(state, true));
@@ -231,13 +238,37 @@ public sealed partial class ClockNativeSettingsPage
                   "The icon shown while playback is held, if the tile stays on screen."), paused));
             if (state.Has("iconSelNpSpotify"))
             {
-                var spotify = IconChoiceBox(state.Int("iconSelNpSpotify"), -1);
+                var spotify = IconChoiceBox(state.Int("iconSelNpSpotify"), 4);
                 spotify.SelectionChanged += (_, _) => QueueSetting("iconSelNpSpotify", ChoiceValue(spotify));
                 Add(SettingsCard("\uE8D6", L("Iconiță Spotify", "Spotify icon"),
                     L("Iconița afișată când ceasul citește redarea din Spotify.", "The icon shown when the clock reads playback from Spotify."), spotify));
+                if (state.Has("iconSelNpLiked"))
+                {
+                    var liked = IconChoiceBox(state.Int("iconSelNpLiked"), 48);
+                    liked.SelectionChanged += (_, _) => QueueSetting("iconSelNpLiked", ChoiceValue(liked));
+                    Add(SettingsCard("\uEB51", L("Piese apreciate", "Liked songs"),
+                        L("Iconița pentru piesele salvate în Spotify.", "The icon for songs saved in Spotify."), liked));
+                }
             }
         }
         return null;
+    }
+
+    private async Task ShowDownloadsIconsAsync(ClockDeviceState state)
+    {
+        if (_tileDialog is not null || XamlRoot is null) return;
+        var browser = IconChoiceBox(state.Int("iconSelBrowserDownloads"), 26);
+        var torrent = IconChoiceBox(state.Int("iconSelQbit"), 26);
+        browser.SelectionChanged += (_, _) => QueueSetting("iconSelBrowserDownloads", ChoiceValue(browser));
+        torrent.SelectionChanged += (_, _) => QueueSetting("iconSelQbit", ChoiceValue(torrent));
+        var rows = new StackPanel { Spacing = 4, Width = Math.Clamp(XamlRoot.Size.Width - 128, 300, 520) };
+        rows.Children.Add(SettingsCard("\uE896", "Browser", null, browser));
+        rows.Children.Add(SettingsCard("\uEBD3", "qBittorrent", null, torrent));
+        var dialog = new ContentDialog { XamlRoot = XamlRoot, RequestedTheme = ActualTheme,
+            Title = DialogHeading.Create("\uE896", L("Descărcări - iconiță", "Downloads - Icon")),
+            Content = rows, CloseButtonText = L("Gata", "Done") };
+        _tileDialog = dialog;
+        try { await dialog.ShowAsync(); } finally { _tileDialog = null; }
     }
 
     // Only the events that exist, by name. The clock takes its events whole,

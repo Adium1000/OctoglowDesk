@@ -11,6 +11,8 @@ public sealed partial class ClockNativeSettingsPage
         AddSection(L("Subiecte de ajutor", "Help topics"));
         Add(HelpTopicCard("\uE724", "Octoglow Connect",
             L("Cum trimiteți conținut către dispozitive", "How content is sent to your devices"), "connect"));
+        Add(HelpTopicCard("\uE8D6", L("Conectare Spotify", "Connect Spotify"),
+            L("Configurare și autorizare", "Setup and authorization"), "spotify"));
         Add(HelpTopicCard("\uEC05", "Access Point",
             L("Conectare și configurare fără router", "Connecting and setting up without a router"), "ap"));
         Add(HelpTopicCard("\uE774", L("Limbi", "Languages"),
@@ -25,6 +27,10 @@ public sealed partial class ClockNativeSettingsPage
     {
         switch (topic)
         {
+            case "spotify":
+                AddSection(L("Conectare Spotify", "Connect Spotify"));
+                Add(SettingsCard("\uE897", L("Configurare Spotify", "Spotify setup"), SpotifyHelpText()));
+                break;
             case "connect":
                 AddSection("Octoglow Connect");
                 Add(SettingsCard("\uE724", L("Un singur loc pentru dispozitivele Octoglow", "One place for your Octoglow devices"),

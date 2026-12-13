@@ -89,7 +89,7 @@ public partial class SenderBackend
                 // 2. What the game is doing.
                 var reading = game.Read(now);
                 var driving = reading.State == AssettoCorsaState.Driving;
-                if (driving) planner.OnSpeed(reading.Kmh, now);
+                if (driving && ForegroundGame.IsFocused(AssettoCorsaTelemetry.ProcessName)) planner.OnSpeed(reading.Kmh, now);
                 else planner.Silence();
                 if (driving != wasDriving)
                 {

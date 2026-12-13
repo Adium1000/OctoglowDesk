@@ -110,7 +110,7 @@ public partial class SenderBackend
                 // 2. What the game is doing.
                 var reading = game.Read(now);
                 var driving = reading.State == NfsCarbonState.Driving;
-                if (driving) planner.OnSpeed(reading.Kmh, now, reading.Mph);
+                if (driving && ForegroundGame.IsFocused(NfsCarbonTelemetry.ProcessName)) planner.OnSpeed(reading.Kmh, now, reading.Mph);
                 else planner.Silence();
                 if (driving != wasDriving)
                 {

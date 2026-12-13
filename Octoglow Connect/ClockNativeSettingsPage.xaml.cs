@@ -661,7 +661,7 @@ public sealed partial class ClockNativeSettingsPage : Page
 
     // Search only once the popup is visible, so the user sees the progress
     // immediately. Firmware is downloaded only after they choose Install.
-    private async Task ShowSoftwareUpdateDialogAsync(string installed)
+    private async Task ShowSoftwareUpdateDialogAsync(string installed, bool duo = false)
     {
         var root = XamlRoot ?? _panelOwner?.XamlRoot;
         if (root is null || _tileDialog is not null) return;
@@ -675,18 +675,20 @@ public sealed partial class ClockNativeSettingsPage : Page
             Opacity = 0.72 };
         var notice = new TextBlock
         {
-            Text = L("Firmware-ul se descarcă și se trimite pe ceas. Nu scoateți ceasul din priză; acesta se va reporni după instalare.",
+            Text = duo ? L("Firmware-ul se descarcă și se trimite pe Light Duo. Dispozitivul repornește după instalare.", "The firmware is downloaded and sent to Light Duo. The device restarts after installation.") : L("Firmware-ul se descarcă și se trimite pe ceas. Nu scoateți ceasul din priză; acesta se va reporni după instalare.",
                      "The firmware is downloaded and sent to the clock. Don't unplug the clock; it will restart after installation."),
             TextWrapping = TextWrapping.Wrap,
             Visibility = Visibility.Collapsed,
             Opacity = 0.72,
         };
         var errorBar = new InfoBar { IsOpen = false, IsClosable = true, Severity = InfoBarSeverity.Error };
+        var releaseNotes = new TextBlock { TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
         var body = new StackPanel { Width = Math.Clamp(root.Size.Width - 120, 280, 440), Spacing = 14 };
         body.Children.Add(progress);
         body.Children.Add(status);
         body.Children.Add(version);
         body.Children.Add(notice);
+        body.Children.Add(releaseNotes);
         body.Children.Add(errorBar);
 
         var dialog = new ContentDialog
@@ -708,13 +710,14 @@ public sealed partial class ClockNativeSettingsPage : Page
         {
             try
             {
-                var release = await FirmwareUpdates.FindLatestAsync(checking.Token);
+                var release = await FirmwareUpdates.FindLatestAsync(checking.Token, duo);
                 if (checking.IsCancellationRequested) return;
                 progress.IsActive = false;
                 progress.Visibility = Visibility.Collapsed;
                 if (FirmwareUpdates.IsNewer(release.Version, installed))
                 {
                     available = release;
+                    if (!string.IsNullOrWhiteSpace(release.Notes)) { releaseNotes.Text = release.Notes; releaseNotes.Visibility = Visibility.Visible; }
                     status.Text = L($"Versiunea {release.Version} este disponibilă.",
                                     $"Version {release.Version} is available.");
                     notice.Visibility = Visibility.Visible;
@@ -723,8 +726,7 @@ public sealed partial class ClockNativeSettingsPage : Page
                 }
                 else
                 {
-                    status.Text = L($"Ceasul are deja cea mai nouă versiune ({release.Version}).",
-                                    $"The clock is already on the newest version ({release.Version}).");
+                    status.Text = duo ? L($"Light Duo are deja cea mai nouă versiune ({release.Version}).", $"Light Duo is already on the newest version ({release.Version}).") : L($"Ceasul are deja cea mai nouă versiune ({release.Version}).", $"The clock is already on the newest version ({release.Version}).");
                 }
             }
             catch (OperationCanceledException) when (checking.IsCancellationRequested)
@@ -761,9 +763,13 @@ public sealed partial class ClockNativeSettingsPage : Page
                 var report = new Progress<int>(percent =>
                     status.Text = L($"Se descarcă firmware-ul… {percent}%", $"Downloading firmware… {percent}%"));
                 var firmware = await FirmwareUpdates.DownloadAsync(available, report, CancellationToken.None);
-                status.Text = L("Se trimite firmware-ul pe ceas…", "Sending firmware to the clock…");
+                status.Text = duo ? L("Se trimite firmware-ul pe Light Duo…", "Sending firmware to Light Duo…") : L("Se trimite firmware-ul pe ceas…", "Sending firmware to the clock…");
                 using var stream = new MemoryStream(firmware);
-                await ClockDeviceApi.UploadFirmwareAsync(_device, stream, available.AssetName, CancellationToken.None);
+                if (duo) {
+                    using var content = new MultipartFormDataContent();
+                    content.Add(new ByteArrayContent(firmware), "update", available.AssetName);
+                    await LightDuoDeviceApi.SendAsync(DuoDevice, HttpMethod.Post, "/swupdateupload", content, CancellationToken.None);
+                } else await ClockDeviceApi.UploadFirmwareAsync(_device, stream, available.AssetName, CancellationToken.None);
                 installedSuccessfully = true;
                 args.Cancel = false;
             }
@@ -799,7 +805,7 @@ public sealed partial class ClockNativeSettingsPage : Page
             _tileDialog = null;
         }
         if (installedSuccessfully)
-            ShowSuccess(L("Firmware-ul a fost trimis. Ceasul se repornește.", "Firmware uploaded. The clock is restarting."));
+            ShowSuccess(duo ? L("Firmware-ul a fost trimis. Light Duo repornește.", "Firmware uploaded. Light Duo is restarting.") : L("Firmware-ul a fost trimis. Ceasul se repornește.", "Firmware uploaded. The clock is restarting."));
     }
 
     // ------------------------------------------------------------------ shared

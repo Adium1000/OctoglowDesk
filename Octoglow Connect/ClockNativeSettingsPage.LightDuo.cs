@@ -151,6 +151,7 @@ public sealed partial class ClockNativeSettingsPage
         Add(SettingsCard("\uE8D4",L("Identificator","Device ID"),null,ValueText(state.String("id"))));
         AddSection(L("Software","Software"));
         Add(SettingsCard("\uE9F5",L("Versiune","Version"),null,ValueText(state.String("fw","?"))));
+        Add(NavCard("\uE895",L("Actualizări software","Software Updates"),L("Verifică și instalează firmware-ul Light Duo","Check and install Light Duo firmware"),()=>_=ShowSoftwareUpdateDialogAsync(state.String("fw",""), true)));
         Add(NavCard("\uE8A5",L("Licențe","Licenses"),L("Licența Octoglow și componentele open-source","Octoglow's license and its open-source components"),()=>_=ShowClockLicensesDialogAsync()));
         AddSection(L("Conexiune","Connection"));Add(NavCard(SectionGlyph(ClockSettingsSection.Credentials),L("Date de conectare","Sign-in details"),L("Adresa și contul cu care Connect accesează Light Duo","The address and account Connect uses for Light Duo"),()=>OpenConfigurationSection(ClockSettingsSection.Credentials)));
     }

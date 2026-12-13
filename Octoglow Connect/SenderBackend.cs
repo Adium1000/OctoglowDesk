@@ -984,6 +984,7 @@ public partial class SenderBackend : IDisposable
         _ets2 = new Ets2TelemetryService(_log);
         var wasRunning = false;
         int? lastSpeedSent = null;
+        bool wasSending = false;
         var lastSpeedSentAt = DateTime.MinValue;
         while (!token.IsCancellationRequested)
         {
@@ -994,7 +995,7 @@ public partial class SenderBackend : IDisposable
                 wasRunning = running;
                 lastSpeedSent = null;
             }
-            if (running)
+            if (running && ForegroundGame.IsFocused("eurotrucks2"))
             {
                 var speed = _ets2.GetSpeedKmh();
                 var shouldRefreshPriorityTile = !ConfigStore.StopPriorityTileWhenTruckStops
@@ -1004,7 +1005,14 @@ public partial class SenderBackend : IDisposable
                     await SendAsync("/ets2speed", new Dictionary<string, string> { ["speed"] = speed.Value.ToString() }, token);
                     lastSpeedSent = speed;
                     lastSpeedSentAt = DateTime.UtcNow;
+                    wasSending = true;
                 }
+            }
+            else if (wasSending)
+            {
+                await SendAsync("/ets2speed", new Dictionary<string, string> { ["active"] = "0" }, token);
+                wasSending = false;
+                lastSpeedSent = null;
             }
             try { await Task.Delay(running ? 500 : 2000, token); }
             catch (OperationCanceledException) { break; }
